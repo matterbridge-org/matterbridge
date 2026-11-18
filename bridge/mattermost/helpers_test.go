@@ -49,3 +49,23 @@ func TestPrefixNick(t *testing.T) {
 
 	assert.Equal(t, "hello", prefixNick("", "hello"))
 }
+
+func TestIsInlineImage(t *testing.T) {
+	const png = "a.png"
+
+	for _, tt := range []struct {
+		name, url string
+		want      bool
+	}{
+		{png, "https://media.example/a.png", true},
+		{"a.JPEG", "http://media.example/a.JPEG", true},
+		{"doc.pdf", "https://media.example/doc.pdf", false},
+		{png, "", false},
+		{png, "files/a.png", false},
+		{png, "https://media.example/a (1).png", false},
+	} {
+		assert.Equal(t, tt.want, isInlineImage(config.FileInfo{Name: tt.name, URL: tt.url}), tt.name+" "+tt.url)
+	}
+
+	assert.Equal(t, "a b.png", markdownAltText.Replace("[a]\nb.png"))
+}

@@ -295,8 +295,17 @@ func TestE2EMattermostWebhook(t *testing.T) {
 		imageID = send(config.Message{Extra: map[string][]any{"file": {file(t, "hook.png", "webhook caption")}}})
 		require.NotEmpty(t, imageID)
 		post := getPost(imageID)
-		assert.Equal(t, "webhook caption https://media.example/hook.png", post.Message)
+		assert.Equal(t, "webhook caption\n![hook.png](https://media.example/hook.png)", post.Message)
 		assertIdentity(post)
+	})
+
+	t.Run("several images are all inline, other files linked", func(t *testing.T) {
+		id := send(config.Message{Extra: map[string][]any{"file": {
+			file(t, "a.png", "pictures"), file(t, "b.JPG", ""),
+			config.FileInfo{Name: "doc.pdf", Data: pngData(t), URL: "https://media.example/doc.pdf"},
+		}}})
+		assert.Equal(t, "pictures https://media.example/doc.pdf\n"+
+			"![a.png](https://media.example/a.png)\n![b.JPG](https://media.example/b.JPG)", getPost(id).Message)
 	})
 
 	t.Run("edit image caption", func(t *testing.T) {
@@ -304,7 +313,7 @@ func TestE2EMattermostWebhook(t *testing.T) {
 		_, err := b.Send(config.Message{Channel: channel, Account: "slack.e2e", Username: "alice", ID: imageID,
 			Extra: map[string][]any{"file": {file(t, "hook.png", "webhook caption (edited)")}}})
 		require.NoError(t, err)
-		assert.Equal(t, "webhook caption (edited) https://media.example/hook.png", getPost(imageID).Message)
+		assert.Equal(t, "webhook caption (edited)\n![hook.png](https://media.example/hook.png)", getPost(imageID).Message)
 		assert.Equal(t, before, countPosts())
 	})
 

@@ -108,6 +108,8 @@
   - all files of a message are sent in a single post carrying the text, instead of one post per file
   - a thread reply whose parent can't be found is sent unthreaded instead of being lost
   - edits and deletes of messages having reactions are no longer ignored
+  - with `WebhookURL`, images are linked as markdown inline images, so that all of them are
+    displayed (Mattermost previews only one link per message)
   - with `PrefixMessagesWithNick`, text starting with block markdown (code fence, quote, list...)
     is moved to its own line so it still renders
 - slack

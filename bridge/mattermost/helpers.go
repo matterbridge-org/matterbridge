@@ -169,21 +169,64 @@ func (b *Bmattermost) webhookText(msg *config.Message) string {
 			text = fileComments(msg)
 		}
 
-		// webhook doesn't support file uploads, so we add the url manually
-		parts := []string{text}
+		// webhook doesn't support file uploads, so we add the urls manually.
+		links, images := fileLinks(msg)
+		links = append([]string{text}, links...)
 
-		for _, f := range msg.Extra["file"] {
-			fi, ok := f.(config.FileInfo)
-			if ok && fi.URL != "" {
-				parts = append(parts, fi.URL)
-			}
+		text = strings.TrimSpace(strings.Join(links, " "))
+		if len(images) > 0 {
+			text = strings.TrimSpace(text + "\n" + strings.Join(images, "\n"))
 		}
-
-		text = strings.Join(parts, " ")
-		text = strings.TrimSpace(text)
 	}
 
 	return b.prefixNick(msg.Username, text)
+}
+
+// fileLinks returns the URLs of the files of msg, and the markdown inline
+// images of those which are images: Mattermost previews a single link only,
+// but renders every inline image.
+func fileLinks(msg *config.Message) ([]string, []string) {
+	var links, images []string
+
+	for _, f := range msg.Extra["file"] {
+		fi, ok := f.(config.FileInfo)
+		if !ok || fi.URL == "" {
+			continue
+		}
+
+		if isInlineImage(fi) {
+			images = append(images, "!["+markdownAltText.Replace(fi.Name)+"]("+fi.URL+")")
+		} else {
+			links = append(links, fi.URL)
+		}
+	}
+
+	return links, images
+}
+
+// inlineImageExtensions are the file extensions of the images Mattermost
+// renders inline (through its image proxy when enabled).
+var inlineImageExtensions = map[string]bool{
+	".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true, ".bmp": true,
+}
+
+// markdownAltText removes the characters that would break the markdown of an
+// inline image from its alt text.
+var markdownAltText = strings.NewReplacer("[", "", "]", "", "\n", " ", "\r", "")
+
+// isInlineImage returns true if the file is an image that can be linked as a
+// markdown inline image.
+func isInlineImage(fi config.FileInfo) bool {
+	if !strings.HasPrefix(fi.URL, "https://") && !strings.HasPrefix(fi.URL, "http://") {
+		return false
+	}
+
+	// these would end the markdown link destination
+	if strings.ContainsAny(fi.URL, " ()<>") {
+		return false
+	}
+
+	return inlineImageExtensions[strings.ToLower(path.Ext(fi.Name))]
 }
 
 // sendWebhook uses the configured WebhookURL to send the message.
