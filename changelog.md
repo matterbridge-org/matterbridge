@@ -69,6 +69,12 @@
   - Add new Stoat bridge ([#261](https://github.com/matterbridge-org/matterbridge/pull/261))
   - Now includes support for self-hosted Stoat instances ([#265](https://github.com/matterbridge-org/matterbridge/pull/265))
 
+- mattermost, slack
+  - reactions (emojis) are relayed between Mattermost and Slack (and between bridges of the same
+    protocol) with the new `PreserveReactions` setting. Reactions are added by the bridge user,
+    once per emoji, and removed when the last remote user removes theirs; skin tones are converted
+    between the Slack and Mattermost names. Requires the API (`Token` or `Login`) on Mattermost.
+
 ## Bugfixes
 
 - general
