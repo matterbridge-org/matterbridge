@@ -530,28 +530,70 @@ func (b *Bslack) uploadFile(msg *config.Message, channelID string) (string, erro
 		if fi.Comment != "" {
 			initialComment += fmt.Sprintf(" with comment: %s", fi.Comment)
 		}
-		res, err := b.sc.UploadFileV2(slack.UploadFileV2Parameters{
-			Reader:          bytes.NewReader(*fi.Data),
-			Filename:        fi.Name,
-			FileSize:        len(*fi.Data),
-			Channel:         channelID,
-			InitialComment:  initialComment,
-			ThreadTimestamp: msg.ParentID,
-		})
+		fileID, err := b.uploadFileV2(fi, channelID, initialComment, msg.ParentID)
 		if err != nil {
 			b.Log.Errorf("UploadFileV2 error %#v", err)
 			return "", err
 		}
-		if res.ID != "" {
-			b.Log.Debugf("Adding file ID %s to cache with timestamp %s", res.ID, ts.String())
-			b.cache.Add("file"+res.ID, ts)
 
-			if id := b.uploadedFileMessageID(res.ID, channelID); id != "" {
-				messageID = id
-			}
+		if id := b.uploadedFileMessageID(fileID, channelID); id != "" {
+			messageID = id
 		}
 	}
 	return messageID, nil
+}
+
+// uploadFileV2 uploads the file fi to channelID like UploadFileV2 and returns
+// its ID, but takes the three steps itself so that the file ID is cached
+// before Slack shares the file.
+//
+// files.completeUploadExternal shares the file, and the resulting message
+// event usually arrives before the call returns. With UploadFileV2 the file ID
+// was only cached after it returned, so that event was recognized as ours by
+// the file name alone, for 10 seconds from the start of the upload: a slow
+// upload (a large image over a slow link) or a file name changed by Slack
+// relayed our own upload back to the other bridges (e.g. a Mattermost image
+// reposted in its thread as "File from ...").
+func (b *Bslack) uploadFileV2(fi config.FileInfo, channelID, initialComment, threadTS string) (string, error) {
+	ctx := context.Background()
+
+	u, err := b.sc.GetUploadURLExternalContext(ctx, slack.GetUploadURLExternalParameters{
+		FileName: fi.Name,
+		FileSize: len(*fi.Data),
+	})
+	if err != nil {
+		return "", err
+	}
+
+	err = b.sc.UploadToURL(ctx, slack.UploadToURLParameters{
+		UploadURL: u.UploadURL,
+		Reader:    bytes.NewReader(*fi.Data),
+		Filename:  fi.Name,
+	})
+	if err != nil {
+		return "", err
+	}
+
+	// cache the ID right before the share, so that fileCached recognizes the
+	// events of this share (the message, and its changes) for a minute from
+	// now, however long the upload took
+	b.Log.Debugf("Adding file ID %s to cache", u.FileID)
+	b.cache.Add("file"+u.FileID, time.Now())
+
+	c, err := b.sc.CompleteUploadExternalContext(ctx, slack.CompleteUploadExternalParameters{
+		Files:           []slack.FileSummary{{ID: u.FileID}},
+		Channel:         channelID,
+		InitialComment:  initialComment,
+		ThreadTimestamp: threadTS,
+	})
+	if err != nil {
+		return "", err
+	}
+	if len(c.Files) != 1 {
+		return "", fmt.Errorf("file.upload.v2: received %d files instead of 1", len(c.Files))
+	}
+
+	return u.FileID, nil
 }
 
 // uploadedFileMessageID returns the ID (timestamp) of the message sharing the

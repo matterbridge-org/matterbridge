@@ -127,6 +127,10 @@
     files asynchronously: without it replies and edits to those messages could not be mapped
   - messages from other bridges carrying only attachments metadata (e.g. Mattermost message
     attachments) and no file are now posted instead of being silently dropped
+  - files uploaded by the bridge are no longer relayed back to the other bridges (e.g. a Mattermost
+    image reposted in its thread as "File from ..."): the file ID is now cached before Slack shares
+    the file, instead of after, which left only the file name to recognize the share for 10 s from
+    the start of the upload
 - discord
   - attached files are always downloaded, so when the media server is enabled, URLs can stay valid
     longer than Discord URLs ([#37](https://github.com/matterbridge-org/matterbridge/issues/37), [#114](https://github.com/matterbridge-org/matterbridge/pull/114))
