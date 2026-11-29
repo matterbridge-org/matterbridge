@@ -12,6 +12,7 @@ package stoat
 import (
 	"encoding/base64"
 	"fmt"
+	"log"
 	"mime"
 	"net/http"
 	"net/url"
@@ -30,6 +31,9 @@ type Bstoat struct {
 }
 
 func New(cfg *bridge.Config) bridge.Bridger {
+	log.SetFlags(0)
+	log.SetOutput(cfg.Log.Writer())
+
 	return &Bstoat{
 		Config: cfg,
 	}
