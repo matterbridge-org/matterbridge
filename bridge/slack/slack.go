@@ -35,6 +35,9 @@ type Bslack struct {
 
 	actingUserID   string
 	actingUserName string
+	// actingBotID is the bot ID of our token: messages we post carry it, so
+	// it identifies them when they come back from Slack.
+	actingBotID string
 
 	cache        *lru.Cache[string, any]
 	reactions    *helper.ReactionTracker
@@ -78,8 +81,10 @@ const (
 	editSuffixConfig      = "EditSuffix"
 	iconURLConfig         = "iconurl"
 	noSendJoinConfig      = "nosendjoinpart"
-	messageLength         = 3000
-	reactionTrackerSize   = 5000
+	// messageLength is the maximum length in characters of a message sent to
+	// Slack: the cumulative limit of markdown blocks in a message.
+	messageLength       = 12000
+	reactionTrackerSize = 5000
 )
 
 func New(cfg *bridge.Config) bridge.Bridger {
@@ -241,8 +246,7 @@ func (b *Bslack) Send(msg config.Message) (string, error) {
 		b.Log.Debugf("=> Receiving %#v", msg)
 	}
 
-	msg.Text = helper.ClipMessage(msg.Text, messageLength, b.GetString("MessageClipped"))
-	msg.Text = b.replaceCodeFence(msg.Text)
+	msg.Text = clipMessage(msg.Text, messageLength, b.GetString("MessageClipped"))
 
 	// Make a action /me of the message
 	if msg.Event == config.EventUserAction {
@@ -658,14 +662,12 @@ func (b *Bslack) prepareMessageOptions(msg *config.Message) []slack.MsgOption {
 	var opts []slack.MsgOption
 	opts = append(opts,
 		// provide regular text field (fallback used in Slack notifications, etc.)
-		slack.MsgOptionText(msg.Text, false),
+		slack.MsgOptionText(b.replaceCodeFence(msg.Text), false),
 
-		// add a callback ID so we can see we created it
-		slack.MsgOptionBlocks(slack.NewSectionBlock(
-			slack.NewTextBlockObject(slack.MarkdownType, msg.Text, false, false),
-			nil, nil,
-			slack.SectionBlockOptionBlockID("matterbridge_"+b.uuid),
-		)),
+		// The text is standard markdown (as used by Mattermost, Discord, ...):
+		// a markdown block lets Slack render it. The block ID lets us recognise
+		// our own messages.
+		slack.MsgOptionBlocks(slack.NewMarkdownBlock(b.blockID(), msg.Text)),
 
 		slack.MsgOptionEnableLinkUnfurl(),
 	)

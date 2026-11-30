@@ -63,6 +63,11 @@
   - added support for using socket mode Events API to receive messages for bridging instead of RTM.
     this allows new slack bridge to be set up using modern slack apps and its tokens; see the slack docs for setup instructions ([#149](https://github.com/matterbridge-org/matterbridge/pull/149)).
     note that the existing slack bridge setup using bot token with _classic_ slack apps should continue to work as before, until slack decides to turn off RTM system.
+  - messages are sent as a markdown block, so standard markdown (`**bold**`, `[links](url)`,
+    headings, tables, code blocks with a language, ...) coming from Mattermost, Discord or another
+    Slack bridge is rendered instead of shown as raw syntax; messages are clipped at 12000
+    characters (counted as characters, not bytes) instead of 3000. The bridge recognises its own
+    messages by its bot ID, as Slack rewrites the markdown block and drops its block ID.
 - fluxer
   - Add new Fluxer bridge ([#146](https://github.com/matterbridge-org/matterbridge/pull/146))
 - stoat

@@ -73,6 +73,7 @@ func (b *Bslack) handleSlackClientEAPI(messages chan *config.Message) {
 			}
 			b.actingUserID = si.UserID
 			b.actingUserName = si.User
+			b.actingBotID = si.BotID
 			b.channels.populateChannels(true)
 			b.users.populateUsers(true)
 		case socketmode.EventTypeHello:
@@ -119,7 +120,7 @@ func (b *Bslack) handleInnerEventEAPI(ievt slackevents.EventsAPIInnerEvent, mess
 	switch ev := ievt.Data.(type) {
 	case *slackevents.MessageEvent:
 		if b.skipMessageEventEAPI(ev) {
-			b.Log.Debugf("Skipped message: %#v", ev)
+			b.Log.Debugf("Skipped message: %#v (message: %#v)", ev, ev.Message)
 			return
 		}
 		rmsg, err := b.handleMessageEventEAPI(ev)
@@ -184,7 +185,7 @@ func (b *Bslack) handleSlackClientRTM(messages chan *config.Message) {
 
 		case *slack.MessageEvent:
 			if b.skipMessageEventRTM(ev) {
-				b.Log.Debugf("Skipped message: %#v", ev)
+				b.Log.Debugf("Skipped message: %#v (sub-message: %#v)", ev, ev.SubMessage)
 				continue
 			}
 			rmsg, err := b.handleMessageEventRTM(ev)
@@ -220,6 +221,7 @@ func (b *Bslack) handleSlackClientRTM(messages chan *config.Message) {
 		case *slack.ConnectedEvent:
 			b.actingUserID = ev.Info.User.ID
 			b.actingUserName = ev.Info.User.Name
+			b.setActingBotID()
 			b.channels.populateChannels(true)
 			b.users.populateUsers(true)
 
@@ -272,12 +274,7 @@ func (b *Bslack) skipMessageEvent(msg *slack.Msg, prevmsg *slack.Msg) bool {
 		return true
 	}
 
-	// Check for our callback ID
-	hasOurCallbackID := false
-	if len(msg.Blocks.BlockSet) == 1 {
-		block, ok := msg.Blocks.BlockSet[0].(*slack.SectionBlock)
-		hasOurCallbackID = ok && block.BlockID == "matterbridge_"+b.uuid
-	}
+	hasOurCallbackID := b.isOwnMessage(msg)
 
 	// skip message changed from attachment changes
 	// this includes link unfurling
