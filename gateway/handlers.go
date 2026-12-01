@@ -144,6 +144,10 @@ func (gw *Gateway) ignoreEvent(event string, dest *bridge.Bridge) bool {
 		if !dest.GetBool("ShowTopicChange") && !dest.GetBool("SyncTopic") {
 			return true
 		}
+	case config.EventReactionAdd, config.EventReactionRemove:
+		if !reactionsEnabled(dest) {
+			return true
+		}
 	}
 	return false
 }
