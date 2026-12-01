@@ -245,8 +245,8 @@ func (b *Bmattermost) skipMessage(message *matterclient.Message) bool {
 		return true
 	}
 
-	// if the message has reactions don't repost it (for now, until we can correlate reaction with message)
-	if message.Post.HasReactions {
+	// Don't repost a post as an edit when only its reactions changed.
+	if b.onlyReactionsChanged(message) {
 		return true
 	}
 
