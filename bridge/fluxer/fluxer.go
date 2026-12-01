@@ -125,6 +125,10 @@ func (b *Bfluxer) Send(msg config.Message) (string, error) {
 		return "", err
 	}
 
+	if msg.IsReaction() {
+		return "", b.sendReaction(&msg, channelID)
+	}
+
 	if msg.Event == config.EventUserTyping {
 		if b.GetBool("ShowUserTyping") {
 			err := b.rest.StartTyping(context.TODO(), channelID)
