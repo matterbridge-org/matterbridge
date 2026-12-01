@@ -33,7 +33,8 @@ type Gateway struct {
 	Messages       *lru.Cache[string, []*BrMsgID]
 	Origins        *lru.Cache[string, string]
 
-	logger *logrus.Entry
+	logger    *logrus.Entry
+	reactions *lru.Cache[string, *reactionState]
 }
 
 type BrMsgID struct {
@@ -123,15 +124,17 @@ func New(rootLogger *logrus.Logger, cfg *config.Gateway, r *Router) *Gateway {
 
 	cache, _ := lru.New[string, []*BrMsgID](5000)
 	origins, _ := lru.New[string, string](5000)
+	reactions, _ := lru.New[string, *reactionState](5000)
 	gw := &Gateway{
-		Channels: make(map[string]*config.ChannelInfo),
-		Message:  r.Message,
-		Router:   r,
-		Bridges:  make(map[string]*bridge.Bridge),
-		Config:   r.Config,
-		Messages: cache,
-		Origins:  origins,
-		logger:   logger,
+		Channels:  make(map[string]*config.ChannelInfo),
+		Message:   r.Message,
+		Router:    r,
+		Bridges:   make(map[string]*bridge.Bridge),
+		Config:    r.Config,
+		Messages:  cache,
+		Origins:   origins,
+		logger:    logger,
+		reactions: reactions,
 	}
 	err := gw.AddConfig(cfg)
 	if err != nil {
@@ -164,6 +167,8 @@ func (gw *Gateway) SendMessage( //nolint:gocyclo,funlen
 	// Too noisy to log like other events
 	debugSendMessage := ""
 
+	var reaction *reactionState
+
 	switch msg.Event {
 	case config.EventNoticeIRC: // Only send irc notices to IRC
 		if dest.Protocol != ircProtocol {
@@ -177,6 +182,17 @@ func (gw *Gateway) SendMessage( //nolint:gocyclo,funlen
 		msg.ID = gw.reactionDestMsgID(rmsg, dest, channel)
 		if msg.ID == "" {
 			// The message reacted to is unknown here (or too old to be cached).
+			return "", nil
+		}
+
+		reaction = gw.reactionStateOf(rmsg, false)
+		if reaction == nil {
+			return "", nil
+		}
+
+		msg.Event = reaction.reactionEvent(channel.ID, rmsg.Event)
+		if msg.Event == "" {
+			// The bot's reaction on this channel is already right.
 			return "", nil
 		}
 
@@ -240,6 +256,10 @@ func (gw *Gateway) SendMessage( //nolint:gocyclo,funlen
 	mID, err := dest.Send(msg)
 	if err != nil {
 		return mID, err
+	}
+
+	if reaction != nil {
+		reaction.bot[channel.ID] = msg.Event == config.EventReactionAdd
 	}
 
 	// append the message ID (mID) from this bridge (dest) to our brMsgIDs slice

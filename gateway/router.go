@@ -152,6 +152,10 @@ func (r *Router) handleReceive() {
 			}
 			msg.Timestamp = time.Now()
 			gw.modifyMessage(&msg)
+
+			if msg.IsReaction() {
+				gw.recordReaction(&msg)
+			}
 			if !filesHandled {
 				gw.handleFiles(&msg)
 				filesHandled = true

@@ -1,6 +1,8 @@
 package gateway
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/matterbridge-org/matterbridge/bridge"
@@ -160,56 +162,139 @@ func TestIgnoreReactionFromDisabledBridge(t *testing.T) {
 	}
 }
 
-// recordingBridger keeps what a destination was asked to send.
+// recordingBridger logs what a destination was asked to send, as
+// "account channel event ID emoji".
 type recordingBridger struct {
 	bridge.Bridger
 
-	sent []config.Message
+	account string
+	sent    *[]string
 }
 
 func (r *recordingBridger) Send(msg config.Message) (string, error) {
-	r.sent = append(r.sent, msg)
+	*r.sent = append(*r.sent, strings.Join([]string{r.account, msg.Channel, msg.Event, msg.ID, msg.Text}, " "))
 
 	return "", nil
 }
 
-func TestReactionEmojiNormalised(t *testing.T) {
+// reactionTestGateway returns a gateway with a message posted in Discord #general and
+// copied to Discord #other and Slack, and the log its Discord and Slack bridges send to.
+func reactionTestGateway(t *testing.T) (*Gateway, *[]string) {
+	t.Helper()
+
 	withReactionSupport(t, testDiscord, testSlack)
 
 	gw := maketestRouter(reactionTestConfig).Gateways["bridge1"]
-	slack := gw.Bridges[testSlackAccount]
-	recorder := &recordingBridger{Bridger: slack.Bridger, sent: nil}
-	slack.Bridger = recorder
+	sent := &[]string{}
+
+	for _, account := range []string{testDiscordAccount, testSlackAccount} {
+		br := gw.Bridges[account]
+		br.Bridger = &recordingBridger{Bridger: br.Bridger, account: account, sent: sent}
+	}
 
 	gw.Messages.Add("discord orig", []*BrMsgID{
-		{br: slack, ID: "slack copy-slack", ChannelID: gw.Channels["testingslack.test"].ID},
+		{br: gw.Bridges[testDiscordAccount], ID: "discord copy-other", ChannelID: "otherdiscord.test"},
+		{br: gw.Bridges[testSlackAccount], ID: "slack copy-slack", ChannelID: "testingslack.test"},
 	})
+	gw.Origins.Add("discord orig", "generaldiscord.test")
 
+	return gw, sent
+}
+
+// routeReaction passes a reaction through the gateway as the router does and returns
+// what was sent, sorted.
+func routeReaction(gw *Gateway, sent *[]string, account, channel, user, event, id, emoji string) []string {
+	var msg config.Message
+
+	msg.Account, msg.Channel, msg.UserID = account, channel, user
+	msg.Protocol = gw.Bridges[account].Protocol
+	msg.Event, msg.ID, msg.Text = event, id, emoji
+
+	*sent = nil
+
+	if gw.ignoreMessage(&msg) {
+		return nil
+	}
+
+	gw.modifyMessage(&msg)
+	gw.recordReaction(&msg)
+
+	for _, br := range gw.Bridges {
+		gw.handleMessage(&msg, br)
+	}
+
+	slices.Sort(*sent)
+
+	return *sent
+}
+
+// What reactionTestGateway's bridges log for the bot's reactions.
+const (
+	sentSlackAdd      = "slack.test testing reaction_add copy-slack 👍"
+	sentGeneralAdd    = "discord.test general reaction_add orig 👍"
+	sentGeneralRemove = "discord.test general reaction_remove orig 👍"
+	sentOtherAdd      = "discord.test other reaction_add copy-other 👍"
+	sentOtherRemove   = "discord.test other reaction_remove copy-other 👍"
+
+	testSlackChannel = "testing"
+	testSlackCopy    = "copy-slack"
+	testAnn          = "ann"
+)
+
+type reactionStep struct {
+	account, channel, user, event, id string
+	want                              []string
+}
+
+var reactionStateTests = map[string][]reactionStep{
+	"first reactor adds, last removal removes": {
+		{testSlackAccount, testSlackChannel, testAnn, config.EventReactionAdd, testSlackCopy, []string{sentGeneralAdd, sentOtherAdd}},
+		{testSlackAccount, testSlackChannel, "bob", config.EventReactionAdd, testSlackCopy, nil},
+		{testSlackAccount, testSlackChannel, testAnn, config.EventReactionRemove, testSlackCopy, nil},
+		{testSlackAccount, testSlackChannel, "bob", config.EventReactionRemove, testSlackCopy, []string{sentGeneralRemove, sentOtherRemove}},
+	},
+	"a reactor on the destination itself doesn't count": {
+		{testSlackAccount, testSlackChannel, testAnn, config.EventReactionAdd, testSlackCopy, []string{sentGeneralAdd, sentOtherAdd}},
+		{testDiscordAccount, testDiscordChannel, "cat", config.EventReactionAdd, testOriginalID, []string{sentSlackAdd}},
+		// Only cat's reaction is left, and it is in #general already.
+		{testSlackAccount, testSlackChannel, testAnn, config.EventReactionRemove, testSlackCopy, []string{sentGeneralRemove}},
+	},
+	"the same user on another bridge is another reactor": {
+		{testSlackAccount, testSlackChannel, testAnn, config.EventReactionAdd, testSlackCopy, []string{sentGeneralAdd, sentOtherAdd}},
+		{testDiscordAccount, "other", testAnn, config.EventReactionAdd, "copy-other", []string{sentSlackAdd}},
+	},
+	"unknown removal removes": {
+		{testSlackAccount, testSlackChannel, "dan", config.EventReactionRemove, testSlackCopy, []string{sentGeneralRemove, sentOtherRemove}},
+	},
+}
+
+func TestReactionState(t *testing.T) {
+	for name, steps := range reactionStateTests {
+		gw, sent := reactionTestGateway(t)
+
+		for i, s := range steps {
+			got := routeReaction(gw, sent, s.account, s.channel, s.user, s.event, s.id, "👍")
+			assert.Equalf(t, s.want, got, "case '%s' step %d failed", name, i+1)
+		}
+	}
+}
+
+func TestReactionEmojiNormalised(t *testing.T) {
 	tests := map[string]struct {
 		emoji string
 		want  []string
 	}{
-		"name becomes the character": {emoji: "thumbsup", want: []string{"👍"}},
-		"character stays":            {emoji: "👍", want: []string{"👍"}},
+		"name becomes the character": {emoji: "thumbsup", want: []string{sentSlackAdd}},
+		"character stays":            {emoji: "👍", want: []string{sentSlackAdd}},
 		"custom emoji is dropped":    {emoji: "blobcat:123456789", want: nil},
 	}
 
 	for name, tc := range tests {
-		var msg config.Message
+		gw, sent := reactionTestGateway(t)
+		got := routeReaction(gw, sent, testDiscordAccount, testDiscordChannel, testAnn, config.EventReactionAdd, testOriginalID, tc.emoji)
 
-		msg.Account, msg.Protocol, msg.Channel = testDiscordAccount, testDiscord, testDiscordChannel
-		msg.Event, msg.ID, msg.Text = config.EventReactionAdd, testOriginalID, tc.emoji
-
-		recorder.sent = nil
-
-		gw.modifyMessage(&msg)
-		gw.handleMessage(&msg, slack)
-
-		var got []string
-		for _, sent := range recorder.sent {
-			got = append(got, sent.Text)
-		}
-
+		// Discord #other gets the reaction too; only Slack matters here.
+		got = slices.DeleteFunc(got, func(s string) bool { return strings.HasPrefix(s, testDiscordAccount) })
 		assert.Equalf(t, tc.want, got, "case '%s' failed", name)
 	}
 }
