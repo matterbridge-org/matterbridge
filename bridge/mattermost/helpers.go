@@ -232,11 +232,9 @@ func (b *Bmattermost) skipMessage(message *matterclient.Message) bool {
 	}
 
 	// Ignore messages sent from matterbridge
-	if message.Post.Props != nil {
-		if _, ok := message.Post.Props["matterbridge_"+b.uuid].(bool); ok {
-			b.Log.Debug("sent by matterbridge, ignoring")
-			return true
-		}
+	if _, ok := message.Post.GetProp("matterbridge_" + b.uuid).(bool); ok {
+		b.Log.Debug("sent by matterbridge, ignoring")
+		return true
 	}
 
 	// Ignore messages sent from a user logged in as the bot

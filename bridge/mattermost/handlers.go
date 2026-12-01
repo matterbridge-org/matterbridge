@@ -202,7 +202,7 @@ func (b *Bmattermost) handleUploadFile(msg *config.Message) (string, error) {
 
 //nolint:forcetypeassert
 func (b *Bmattermost) handleProps(rmsg *config.Message, message *matterclient.Message) {
-	props := message.Post.Props
+	props := message.Post.GetProps()
 	if props == nil {
 		return
 	}
