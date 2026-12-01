@@ -1,5 +1,9 @@
 # unreleased
 
+## Bugfix
+
+- whatsapp: bump go.mau.fi/whatsmeow to fix WhatsApp 405 client outdated error ([#281](https://github.com/matterbridge-org/matterbridge/pull/281))
+
 ## BREAKING
 
 - Main development repository is now https://github.com/matterbridge-org/matterbridge
