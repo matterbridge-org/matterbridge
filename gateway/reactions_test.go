@@ -3,6 +3,7 @@ package gateway
 import (
 	"testing"
 
+	"github.com/matterbridge-org/matterbridge/bridge"
 	"github.com/matterbridge-org/matterbridge/bridge/config"
 	"github.com/matterbridge-org/matterbridge/gateway/bridgemap"
 	"github.com/stretchr/testify/assert"
@@ -51,6 +52,7 @@ const (
 	testMattermost = "mattermost"
 	testSlack      = "slack"
 
+	testDiscordChannel    = "general"
 	testDiscordAccount    = "discord.test"
 	testSlackAccount      = "slack.test"
 	testMattermostAccount = "mattermost.test"
@@ -155,5 +157,59 @@ func TestIgnoreReactionFromDisabledBridge(t *testing.T) {
 		msg.Account, msg.Event, msg.Text = tc.account, tc.event, "👍"
 
 		assert.Equalf(t, tc.ignored, gw.ignoreMessage(&msg), "case '%s' failed", name)
+	}
+}
+
+// recordingBridger keeps what a destination was asked to send.
+type recordingBridger struct {
+	bridge.Bridger
+
+	sent []config.Message
+}
+
+func (r *recordingBridger) Send(msg config.Message) (string, error) {
+	r.sent = append(r.sent, msg)
+
+	return "", nil
+}
+
+func TestReactionEmojiNormalised(t *testing.T) {
+	withReactionSupport(t, testDiscord, testSlack)
+
+	gw := maketestRouter(reactionTestConfig).Gateways["bridge1"]
+	slack := gw.Bridges[testSlackAccount]
+	recorder := &recordingBridger{Bridger: slack.Bridger, sent: nil}
+	slack.Bridger = recorder
+
+	gw.Messages.Add("discord orig", []*BrMsgID{
+		{br: slack, ID: "slack copy-slack", ChannelID: gw.Channels["testingslack.test"].ID},
+	})
+
+	tests := map[string]struct {
+		emoji string
+		want  []string
+	}{
+		"name becomes the character": {emoji: "thumbsup", want: []string{"👍"}},
+		"character stays":            {emoji: "👍", want: []string{"👍"}},
+		"custom emoji is dropped":    {emoji: "blobcat:123456789", want: nil},
+	}
+
+	for name, tc := range tests {
+		var msg config.Message
+
+		msg.Account, msg.Protocol, msg.Channel = testDiscordAccount, testDiscord, testDiscordChannel
+		msg.Event, msg.ID, msg.Text = config.EventReactionAdd, testOriginalID, tc.emoji
+
+		recorder.sent = nil
+
+		gw.modifyMessage(&msg)
+		gw.handleMessage(&msg, slack)
+
+		var got []string
+		for _, sent := range recorder.sent {
+			got = append(got, sent.Text)
+		}
+
+		assert.Equalf(t, tc.want, got, "case '%s' failed", name)
 	}
 }

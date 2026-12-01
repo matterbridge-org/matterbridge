@@ -14,6 +14,7 @@ import (
 	"github.com/kyokomi/emoji/v2"
 	"github.com/matterbridge-org/matterbridge/bridge"
 	"github.com/matterbridge-org/matterbridge/bridge/config"
+	"github.com/matterbridge-org/matterbridge/bridge/helper"
 	"github.com/matterbridge-org/matterbridge/gateway/bridgemap"
 	"github.com/matterbridge-org/matterbridge/internal"
 	"github.com/sirupsen/logrus"
@@ -649,6 +650,8 @@ func (gw *Gateway) modifyMessage(msg *config.Message) {
 	// A reaction's text is the emoji alone; message replacements and nick extraction
 	// are meant for message text and could change it into something else.
 	if msg.IsReaction() {
+		// Custom emoji can't cross platforms and are left empty, so they get dropped.
+		msg.Text, _ = helper.NormalizeEmoji(msg.Text)
 		gw.setGateway(msg)
 
 		return
