@@ -1,6 +1,7 @@
 package helper
 
 import (
+	"slices"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -8,7 +9,11 @@ import (
 	"github.com/kyokomi/emoji/v2"
 )
 
-const variationSelector = "️"
+const (
+	variationSelector = "️"
+	skinToneLightest  = '\U0001F3FB'
+	skinToneDarkest   = '\U0001F3FF'
+)
 
 // knownEmoji maps every emoji the library knows, without variation selectors or skin
 // tones, to its fully qualified form: the library's form with the most variation selectors.
@@ -33,6 +38,44 @@ var knownEmoji = sync.OnceValue(func() map[string]string {
 
 	return known
 })
+
+// emojiNames maps every emoji the library knows, without variation selectors or skin tones,
+// to its sorted short names.
+var emojiNames = sync.OnceValue(func() map[string][]string {
+	names := make(map[string][]string)
+
+	for name, char := range emoji.CodeMap() {
+		if hasSkinTone(char) {
+			continue
+		}
+
+		base := emojiBase(char)
+		names[base] = append(names[base], strings.Trim(name, ":"))
+	}
+
+	for _, n := range names {
+		slices.Sort(n)
+	}
+
+	return names
+})
+
+// EmojiNames returns the short names of an emoji without colons, sorted, for platforms that
+// use names. Skin tones are left out; SkinTone returns them.
+func EmojiNames(s string) []string {
+	return slices.Clone(emojiNames()[emojiBase(s)])
+}
+
+// SkinTone returns the skin tone of an emoji from 1 (lightest) to 5 (darkest), or 0 for none.
+func SkinTone(s string) int {
+	for _, r := range s {
+		if isSkinToneRune(r) {
+			return int(r-skinToneLightest) + 1
+		}
+	}
+
+	return 0
+}
 
 func moreQualified(a, b string) bool {
 	if na, nb := strings.Count(a, variationSelector), strings.Count(b, variationSelector); na != nb {
@@ -127,5 +170,5 @@ func isSkinTone(s string) bool {
 }
 
 func isSkinToneRune(r rune) bool {
-	return r >= '\U0001F3FB' && r <= '\U0001F3FF'
+	return r >= skinToneLightest && r <= skinToneDarkest
 }

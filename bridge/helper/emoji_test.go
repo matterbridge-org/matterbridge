@@ -89,3 +89,23 @@ func TestQualifyEmojiRestoresSelectors(t *testing.T) {
 			"%s lost variation selectors", name)
 	}
 }
+
+// Every name in the library must be found again from its emoji.
+func TestEmojiNamesFindEveryName(t *testing.T) {
+	for name, char := range emoji.CodeMap() {
+		if hasSkinTone(char) {
+			continue
+		}
+
+		normalised, _ := NormalizeEmoji(char)
+		assert.Containsf(t, EmojiNames(normalised), strings.Trim(name, ":"), "%s not found from %q", name, normalised)
+	}
+}
+
+func TestSkinTone(t *testing.T) {
+	assert.Equal(t, 0, SkinTone(thumbsUp), "no skin tone")
+	assert.Equal(t, 1, SkinTone("👍🏻"), "lightest")
+	assert.Equal(t, 5, SkinTone("👍🏿"), "darkest")
+	assert.Equal(t, EmojiNames(thumbsUp), EmojiNames("👍🏽"), "names leave the skin tone out")
+	assert.Contains(t, EmojiNames(thumbsUp), "+1", "names come without colons")
+}

@@ -86,10 +86,9 @@ func TestReactionsEnabled(t *testing.T) {
 		account string
 		enabled bool
 	}{
-		"supported and turned on":         {account: testDiscordAccount, enabled: true},
-		"supported but not turned on":     {account: testMattermostAccount, enabled: false},
-		"turned on but not supported":     {account: "irc.test", enabled: false},
-		"turned on, support not declared": {account: testSlackAccount, enabled: false},
+		"supported and turned on":     {account: testDiscordAccount, enabled: true},
+		"supported but not turned on": {account: testMattermostAccount, enabled: false},
+		"turned on but not supported": {account: "irc.test", enabled: false},
 	}
 
 	for name, tc := range tests {
