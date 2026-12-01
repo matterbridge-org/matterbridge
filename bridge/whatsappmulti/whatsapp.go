@@ -9,8 +9,10 @@ import (
 	"path/filepath"
 	"time"
 
+	lru "github.com/hashicorp/golang-lru/v2"
 	"github.com/matterbridge-org/matterbridge/bridge"
 	"github.com/matterbridge-org/matterbridge/bridge/config"
+	"github.com/matterbridge-org/matterbridge/bridge/helper"
 	"github.com/mdp/qrterminal"
 
 	"go.mau.fi/whatsmeow"
@@ -36,6 +38,8 @@ type Bwhatsapp struct {
 	users        map[string]types.ContactInfo
 	userAvatars  map[string]string
 	joinedGroups []*types.GroupInfo
+	reactions    *lru.Cache[string, string]
+	botReactions *helper.SingleReaction
 }
 
 type Replyable struct {
@@ -54,9 +58,12 @@ func New(cfg *bridge.Config) bridge.Bridger {
 	b := &Bwhatsapp{
 		Config: cfg,
 
-		users:       make(map[string]types.ContactInfo),
-		userAvatars: make(map[string]string),
+		users:        make(map[string]types.ContactInfo),
+		userAvatars:  make(map[string]string),
+		botReactions: helper.NewSingleReaction(5000),
 	}
+
+	b.reactions, _ = lru.New[string, string](5000)
 
 	return b
 }
@@ -364,6 +371,15 @@ func (b *Bwhatsapp) PostAudioMessage(msg config.Message, filetype string) (strin
 // Send a message from the bridge to WhatsApp
 func (b *Bwhatsapp) Send(msg config.Message) (string, error) {
 	groupJID, _ := types.ParseJID(msg.Channel)
+
+	if msg.IsReaction() {
+		target, err := b.parseMessageID(msg.ID)
+		if err != nil {
+			return "", err
+		}
+
+		return "", b.sendReaction(&msg, target)
+	}
 
 	extendedMsgID, _ := b.parseMessageID(msg.ID)
 	msg.ID = extendedMsgID.MessageID

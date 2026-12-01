@@ -118,6 +118,8 @@ func (b *Bwhatsapp) handleMessage(message *events.Message) {
 		b.handleImageMessage(message)
 	case msg.ProtocolMessage != nil && *msg.ProtocolMessage.Type == proto.ProtocolMessage_REVOKE:
 		b.handleDelete(msg.ProtocolMessage)
+	case msg.GetReactionMessage() != nil:
+		b.handleReaction(message)
 	}
 }
 
