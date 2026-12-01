@@ -43,6 +43,41 @@ func (b *Bdiscord) messageDeleteBulk(s *discordgo.Session, m *discordgo.MessageD
 	}
 }
 
+func (b *Bdiscord) messageReactionAdd(s *discordgo.Session, m *discordgo.MessageReactionAdd) {
+	b.handleReaction(m.MessageReaction, config.EventReactionAdd)
+}
+
+func (b *Bdiscord) messageReactionRemove(s *discordgo.Session, m *discordgo.MessageReactionRemove) {
+	b.handleReaction(m.MessageReaction, config.EventReactionRemove)
+}
+
+func (b *Bdiscord) handleReaction(r *discordgo.MessageReaction, event string) {
+	if r.GuildID != b.guildID {
+		b.Log.Debugf("Ignoring reaction because it originates from a different guild")
+		return
+	}
+
+	// The bot's own reactions are the ones bridged from elsewhere.
+	if r.UserID == b.userID {
+		return
+	}
+
+	// Custom guild emoji can't be shown on other platforms.
+	if r.Emoji.ID != "" {
+		return
+	}
+
+	var rmsg config.Message
+
+	rmsg.Account, rmsg.Event, rmsg.ID, rmsg.UserID = b.Account, event, r.MessageID, r.UserID
+	rmsg.Text, rmsg.Channel = r.Emoji.Name, b.getChannelName(r.ChannelID)
+
+	b.Log.Debugf("<= Sending reaction from %s to gateway", b.Account)
+	b.Log.Debugf("<= Message is %#v", rmsg)
+
+	b.Remote <- rmsg
+}
+
 func (b *Bdiscord) messageEvent(s *discordgo.Session, m *discordgo.Event) {
 	b.Log.Debug(spew.Sdump(m.Struct))
 }

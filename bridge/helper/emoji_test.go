@@ -66,3 +66,26 @@ func TestNormalizeEmojiNamesMatchCharacters(t *testing.T) {
 		assert.NotContainsf(t, fromName, variationSelector, "%s keeps a variation selector", name)
 	}
 }
+
+func TestQualifyEmoji(t *testing.T) {
+	assert.Equal(t, "❤️", QualifyEmoji("❤"), "heart gets its selector back")
+	assert.Equal(t, "👍🏽", QualifyEmoji("👍🏽"), "skin tones stay as they are")
+	assert.Equal(t, "not an emoji", QualifyEmoji("not an emoji"), "unknown text stays as it is")
+}
+
+// Qualifying a normalised emoji must give back a form at least as qualified as any the
+// library has.
+func TestQualifyEmojiRestoresSelectors(t *testing.T) {
+	for name, char := range emoji.CodeMap() {
+		if hasSkinTone(char) {
+			continue
+		}
+
+		normalised, _ := NormalizeEmoji(char)
+		qualified := QualifyEmoji(normalised)
+
+		assert.Equalf(t, emojiBase(char), emojiBase(qualified), "%s changed into another emoji", name)
+		assert.GreaterOrEqualf(t, strings.Count(qualified, variationSelector), strings.Count(char, variationSelector),
+			"%s lost variation selectors", name)
+	}
+}

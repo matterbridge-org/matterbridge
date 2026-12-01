@@ -10,15 +10,52 @@ import (
 
 const variationSelector = "️"
 
-// knownEmoji holds every emoji the library knows, without variation selectors or skin tones.
-var knownEmoji = sync.OnceValue(func() map[string]struct{} {
-	known := make(map[string]struct{})
+// knownEmoji maps every emoji the library knows, without variation selectors or skin
+// tones, to its fully qualified form: the library's form with the most variation selectors.
+var knownEmoji = sync.OnceValue(func() map[string]string {
+	known := make(map[string]string)
+
 	for _, char := range emoji.CodeMap() {
-		known[emojiBase(char)] = struct{}{}
+		// Some emoji only exist with a skin tone in the library.
+		char = strings.Map(func(r rune) rune {
+			if isSkinToneRune(r) {
+				return -1
+			}
+
+			return r
+		}, char)
+
+		base := emojiBase(char)
+		if qualified, ok := known[base]; !ok || moreQualified(char, qualified) {
+			known[base] = char
+		}
 	}
 
 	return known
 })
+
+func moreQualified(a, b string) bool {
+	if na, nb := strings.Count(a, variationSelector), strings.Count(b, variationSelector); na != nb {
+		return na > nb
+	}
+
+	return a < b
+}
+
+// QualifyEmoji adds the variation selectors NormalizeEmoji removed, for platforms that only
+// accept an emoji in its fully qualified form. Emoji with a skin tone are returned as they
+// are, because the skin tone takes the selector's place.
+func QualifyEmoji(s string) string {
+	if hasSkinTone(s) {
+		return s
+	}
+
+	if qualified, ok := knownEmoji()[emojiBase(s)]; ok {
+		return qualified
+	}
+
+	return s
+}
 
 // NormalizeEmoji returns the Unicode form of a reaction emoji, without variation selectors.
 // It accepts the emoji itself, a short name with or without colons ("thumbsup", ":+1:") and
@@ -77,6 +114,10 @@ func emojiBase(s string) string {
 
 		return r
 	}, s)
+}
+
+func hasSkinTone(s string) bool {
+	return strings.ContainsFunc(s, isSkinToneRune)
 }
 
 func isSkinTone(s string) bool {
