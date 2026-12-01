@@ -2,6 +2,7 @@ package bmumble
 
 import (
 	"fmt"
+	"maps"
 	"mime"
 	"net/http"
 	"regexp"
@@ -137,7 +138,10 @@ func (b *Bmumble) extractFiles(msg *config.Message) []config.Message {
 		imsg.Text = fmt.Sprintf(`<img src="%s"/>`, dataURL)
 		messages = append(messages, imsg)
 	}
-	// Remove files from original message
-	msg.Extra["file"] = nil
+	// Remove files from original message. msg.Extra is shared with the other
+	// destinations, so give this message its own copy instead of changing it.
+	msg.Extra = maps.Clone(msg.Extra)
+	delete(msg.Extra, "file")
+
 	return messages
 }
