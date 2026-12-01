@@ -48,6 +48,8 @@ func (b *Bstoat) Send(msg config.Message) (string, error) {
 		}
 
 		return "", nil
+	case config.EventReactionAdd, config.EventReactionRemove:
+		return "", b.sendReaction(&msg)
 	case config.EventUserTyping:
 		err := b.plugin.SendTyping(msg.Channel, msg.UserID, &lightning.MessageOptions{})
 		if err != nil {
