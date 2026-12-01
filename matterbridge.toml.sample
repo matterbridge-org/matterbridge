@@ -442,6 +442,11 @@ NicksPerRow=4
 #OPTIONAL (default false)
 SkipVersionCheck=false
 
+#Bridge emoji reactions to and from other bridges that have this enabled.
+#Only standard emoji; custom emoji are dropped. Not available with webhooks only.
+#OPTIONAL (default false)
+Reactions=false
+
 #Whether to prefix messages from other bridges to mattermost with the sender's nick.
 #Useful if username overrides for incoming webhooks isn't enabled on the
 #mattermost server. If you set PrefixMessagesWithNick to true, each message
@@ -823,6 +828,13 @@ PreserveThreading=false
 #OPTIONAL (default false)
 ShowUserTyping=false
 
+#Bridge emoji reactions to and from other bridges that have this enabled.
+#Only standard emoji; custom emoji are dropped. Needs the reactions:read and
+#reactions:write scopes, and the reaction_added and reaction_removed bot events.
+#Not available with webhooks only.
+#OPTIONAL (default false)
+Reactions=false
+
 #Message to show when a message is too big
 #Default "<clipped message>"
 MessageClipped="<clipped message>"
@@ -895,6 +907,12 @@ EditDisable=false
 # EditSuffix specifies the message to be appended to every edited message
 # Example: " (edited)"
 EditSuffix=""
+
+# Reactions bridges emoji reactions to and from other bridges that have this enabled.
+# Only standard emoji; custom emoji are dropped. Needs the "Add Reactions" and
+# "Read Message History" permissions. Also works with webhooks.
+# OPTIONAL (default false)
+Reactions=false
 
 # Edits of messages older than this number of days are ignored.
 # OPTIONAL (default 0 - disabled)
@@ -1399,6 +1417,11 @@ SpoofUsername=false
 #OPTIONAL (default false)
 UseMSC4144=false
 
+#Bridge emoji reactions to and from other bridges that have this enabled.
+#Only standard emoji; custom emoji are dropped.
+#OPTIONAL (default false)
+Reactions=false
+
 #StripNick only allows alphanumerical nicks. See https://github.com/42wim/matterbridge/issues/285
 #It will strip other characters from the nick
 #OPTIONAL (default false)
@@ -1525,6 +1548,11 @@ RemoteNickFormat="@{NICK}: "
 # extra label that can be used in the RemoteNickFormat
 # optional (default empty)
 Label="Organization"
+
+# Bridge emoji reactions to and from other bridges that have this enabled.
+# The bot can only show one reaction per message: the newest one wins.
+# optional (default false)
+Reactions=false
 
 
 
