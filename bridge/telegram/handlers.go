@@ -565,11 +565,13 @@ func (b *Btelegram) handleUploadFile(msg *config.Message, chatid int64, threadid
 			fi.Comment = makeHTML(html.EscapeString(fi.Comment))
 		}
 
+		// Audio files are captioned with their name, so their comment is sent on its own.
+		separate := equal && isAudio(fi.Name)
+		caption, parseMode := b.mediaCaption(msg, chatid, threadid, parentID, fi.Comment, separate)
+
 		if !equal {
 			dc := tgbotapi.NewInputMediaDocument(file)
-			if fi.Comment != "" {
-				dc.Caption, dc.ParseMode = TGGetParseMode(b, msg.Username, fi.Comment)
-			}
+			dc.Caption, dc.ParseMode = caption, parseMode
 			media = append(media, dc)
 			continue
 		}
@@ -577,33 +579,64 @@ func (b *Btelegram) handleUploadFile(msg *config.Message, chatid int64, threadid
 		switch filepath.Ext(fi.Name) {
 		case ".jpg", ".jpe", ".png":
 			pc := tgbotapi.NewInputMediaPhoto(file)
-			if fi.Comment != "" {
-				pc.Caption, pc.ParseMode = TGGetParseMode(b, msg.Username, fi.Comment)
-			}
+			pc.Caption, pc.ParseMode = caption, parseMode
 			media = append(media, pc)
 		case ".mp4", ".m4v":
 			vc := tgbotapi.NewInputMediaVideo(file)
-			if fi.Comment != "" {
-				vc.Caption, vc.ParseMode = TGGetParseMode(b, msg.Username, fi.Comment)
-			}
+			vc.Caption, vc.ParseMode = caption, parseMode
 			media = append(media, vc)
 		case ".mp3", ".oga", ".ogg", ".opus", ".flac":
 			ac := tgbotapi.NewInputMediaAudio(file)
-			if fi.Comment != "" {
-				ac.Caption, ac.ParseMode = TGGetParseMode(b, msg.Username, fi.Comment)
-			}
 			ac.Caption = fi.Name
 			media = append(media, ac)
 		default:
 			dc := tgbotapi.NewInputMediaDocument(file)
-			if fi.Comment != "" {
-				dc.Caption, dc.ParseMode = TGGetParseMode(b, msg.Username, fi.Comment)
-			}
+			dc.Caption, dc.ParseMode = caption, parseMode
 			media = append(media, dc)
 		}
 	}
 
 	return b.sendMediaFiles(msg, chatid, threadid, parentID, media)
+}
+
+// mediaCaption returns the caption and parse mode for a file with the given comment.
+// When separate is set, or the caption is too long for Telegram, the comment is sent
+// right away as a message of its own, so it comes before the file, and the file gets
+// no caption.
+func (b *Btelegram) mediaCaption(
+	msg *config.Message, chatid int64, threadid, parentID int, comment string, separate bool,
+) (string, string) {
+	if comment == "" {
+		return "", ""
+	}
+
+	caption, parseMode := TGGetParseMode(b, msg.Username, comment)
+	if !separate && captionFits(caption) {
+		return caption, parseMode
+	}
+
+	_, err := b.sendMessage(chatid, threadid, msg.Username, comment, parentID)
+	if err != nil {
+		b.Log.Errorf("sendMessage failed: %s", err)
+	}
+
+	return "", ""
+}
+
+// isAudio reports whether Telegram is sent the file as audio.
+func isAudio(name string) bool {
+	switch filepath.Ext(name) {
+	case ".mp3", ".oga", ".ogg", ".opus", ".flac":
+		return true
+	default:
+		return false
+	}
+}
+
+// captionFits reports whether Telegram accepts the caption. Telegram counts UTF-16 code
+// units after removing markup, so counting the markup too can only err on the safe side.
+func captionFits(caption string) bool {
+	return len(utf16.Encode([]rune(caption))) <= captionLimit
 }
 
 func (b *Btelegram) handleQuote(message, quoteNick, quoteMessage string) string {

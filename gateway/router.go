@@ -154,6 +154,7 @@ func (r *Router) handleReceive() {
 			gw.modifyMessage(&msg)
 			if !filesHandled {
 				gw.handleFiles(&msg)
+				handleFilesComment(&msg)
 				filesHandled = true
 			}
 			for _, br := range gw.Bridges {

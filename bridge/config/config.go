@@ -83,6 +83,17 @@ func (m Message) GetFileInfos(log *logrus.Entry) *[]*FileInfo {
 	return &fileInfos
 }
 
+// FileComment returns the comment of a file attached to this message, or an
+// empty string when it only repeats the message text. Bridges that send the
+// message text separately from its files use it to avoid posting the text twice.
+func (m Message) FileComment(fi *FileInfo) string {
+	if fi.Comment == m.Text {
+		return ""
+	}
+
+	return fi.Comment
+}
+
 // FileInfo is an attachment contained in a message.
 //
 // When receiving an attachment (eg. an image), a bridge should populate the

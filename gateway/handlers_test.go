@@ -73,3 +73,54 @@ func TestExtractNick(t *testing.T) {
 	}
 
 }
+
+func TestHandleFilesComment(t *testing.T) {
+	const text = "hello"
+
+	file := func(comment string) any {
+		var fi config.FileInfo
+
+		fi.Name = "a.png"
+		fi.Comment = comment
+
+		return fi
+	}
+
+	tests := map[string]struct {
+		text     string
+		files    []any
+		comments []string
+	}{
+		"text without comments goes to the first file": {
+			text:     text,
+			files:    []any{file(""), file("")},
+			comments: []string{text, ""},
+		},
+		"existing comment is kept": {
+			text:     text,
+			files:    []any{file(""), file("caption")},
+			comments: []string{"", "caption"},
+		},
+		"no text leaves files alone": {
+			text:     "",
+			files:    []any{file("")},
+			comments: []string{""},
+		},
+	}
+
+	for name, tc := range tests {
+		var msg config.Message
+
+		msg.Text = tc.text
+		msg.Extra = map[string][]any{"file": tc.files}
+		handleFilesComment(&msg)
+
+		assert.Equalf(t, tc.text, msg.Text, "case '%s': text must not change", name)
+
+		for i, f := range msg.Extra["file"] {
+			fi, ok := f.(config.FileInfo)
+			assert.Truef(t, ok, "case '%s' file %d is not a FileInfo", name, i)
+			assert.Equalf(t, tc.comments[i], fi.Comment, "case '%s' file %d", name, i)
+		}
+	}
+}

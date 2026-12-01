@@ -96,7 +96,7 @@ func (b *Bvk) Send(msg config.Message) (string, error) {
 	if msg.Extra != nil {
 		if len(msg.Extra["file"]) > 0 {
 			// generate attachments string
-			attachment, urls := b.uploadFiles(msg.Extra, peerID)
+			attachment, urls := b.uploadFiles(&msg, peerID)
 			params["attachment"] = attachment
 			text += urls
 		}
@@ -211,17 +211,17 @@ func (b *Bvk) handleMessage(msg object.MessagesMessage, isFwd bool) {
 	}
 }
 
-func (b *Bvk) uploadFiles(extra map[string][]any, peerID int) (string, string) {
+func (b *Bvk) uploadFiles(msg *config.Message, peerID int) (string, string) {
 	var (
 		attachments []string
 		text        strings.Builder
 	)
 
-	for _, f := range extra["file"] {
+	for _, f := range msg.Extra["file"] {
 		fi := f.(config.FileInfo)
 
-		if fi.Comment != "" {
-			text.WriteString(fi.Comment + "\n")
+		if comment := msg.FileComment(&fi); comment != "" {
+			text.WriteString(comment + "\n")
 		}
 		a, err := b.uploadFile(fi, peerID)
 		if err != nil {

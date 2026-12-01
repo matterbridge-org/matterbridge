@@ -65,14 +65,14 @@ func (b *Bstoat) Send(msg config.Message) (string, error) {
 
 				attachments = append(attachments, lightning.Attachment{
 					URL: "data:" + content + ";base64," + b64, Name: file.Name, Size: file.Size,
-					Type: content, Description: file.Comment,
+					Type: content, Description: msg.FileComment(file),
 				})
 			} else if file.URL != "" {
 				uri, _ := url.Parse(file.URL)
 				content := mime.TypeByExtension(path.Ext(uri.Path))
 
 				attachments = append(attachments, lightning.Attachment{
-					URL: file.URL, Name: file.Name, Size: file.Size, Type: content, Description: file.Comment,
+					URL: file.URL, Name: file.Name, Size: file.Size, Type: content, Description: msg.FileComment(file),
 				})
 			}
 		}
