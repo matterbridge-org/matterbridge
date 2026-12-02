@@ -64,7 +64,7 @@ func (b *Btelegrammt) toRemote(e tg.Entities, msg tg.MessageClass) (config.Messa
 		return rmsg, false
 	}
 
-	rmsg.Account, rmsg.ID, rmsg.Text = b.Account, strconv.Itoa(m.ID), m.Message
+	rmsg.Account, rmsg.ID, rmsg.Text = b.Account, strconv.Itoa(m.ID), markEntities(m.Message, m.Entities)
 	rmsg.Channel = channelID(m)
 	rmsg.Username, rmsg.UserID = b.sender(e, m)
 	rmsg.Extra = make(map[string][]any)
