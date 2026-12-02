@@ -48,8 +48,8 @@ func (b *Btelegrammt) Send(msg config.Message) (string, error) {
 		b.cacheAvatar(&msg)
 
 		return "", nil
-	case msg.Event == config.EventMsgDelete:
-		return "", fmt.Errorf("deleting: %w", errNotImplemented)
+	case msg.Event == config.EventMsgDelete && msg.ID == "":
+		return "", nil
 	case msg.ID == "" && msg.Text == "" && len(files) == 0 && len(msg.Extra[config.EventFileFailureSize]) == 0:
 		return "", nil
 	}
@@ -61,6 +61,15 @@ func (b *Btelegrammt) Send(msg config.Message) (string, error) {
 	ctx, cancel := b.connectionContext()
 	defer cancel()
 
+	if msg.Event == config.EventMsgDelete {
+		return "", b.deleteMessage(ctx, msg)
+	}
+
+	return b.sendMessage(ctx, msg, files)
+}
+
+// sendMessage sends a new message with its files, or the edit of one.
+func (b *Btelegrammt) sendMessage(ctx context.Context, msg config.Message, files []config.FileInfo) (string, error) {
 	// Checked before the prefix below changes the text.
 	textInCaption := textInComments(&msg, files)
 

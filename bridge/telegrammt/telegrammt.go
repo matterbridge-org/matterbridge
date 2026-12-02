@@ -38,7 +38,6 @@ var (
 	errBadToken       = errors.New("token is not a bot token")
 	errOtherBot       = errors.New("the session file belongs to another bot")
 	errConnectTimeout = errors.New("timed out connecting to Telegram")
-	errNotImplemented = errors.New("not implemented yet")
 	errBadSetting     = errors.New("bad setting")
 )
 
@@ -180,6 +179,8 @@ func (b *Btelegrammt) registerHandlers() {
 	b.dispatcher.OnNewChannelMessage(b.handleNewChannelMessage)
 	b.dispatcher.OnEditMessage(b.handleEditMessage)
 	b.dispatcher.OnEditChannelMessage(b.handleEditChannelMessage)
+	b.dispatcher.OnDeleteMessages(b.handleDeleteMessages)
+	b.dispatcher.OnDeleteChannelMessages(b.handleDeleteChannelMessages)
 }
 
 // setUpClient creates the MTProto client with its peers and updates managers.

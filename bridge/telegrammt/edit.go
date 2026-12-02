@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"strconv"
-	"strings"
 
 	"github.com/gotd/td/tg"
 	lru "github.com/hashicorp/golang-lru/v2"
@@ -21,22 +20,33 @@ const (
 	bridgedCacheSize = 5000
 )
 
-// bridgedCache remembers what each message bridged from Telegram said, by chat and
-// message ID. Telegram also reports reactions as edits with unchanged content: in basic
-// groups for every change, in supergroups for the first. Only a real change is bridged.
-type bridgedCache = lru.Cache[string, [sha256.Size]byte]
+// bridgedCache remembers the messages bridged from Telegram. Telegram also reports
+// reactions as edits with unchanged content: in basic groups for every change, in
+// supergroups for the first, so an edit is only bridged when the content changed.
+// Deletions name no topic, and in basic groups no chat, so the cache keeps the channel.
+type bridgedCache = lru.Cache[string, bridgedMessage]
+
+// bridgedMessage is what a message bridged from Telegram said, and where it was.
+type bridgedMessage struct {
+	hash    [sha256.Size]byte
+	channel string
+}
 
 func newBridgedCache() *bridgedCache {
-	cache, _ := lru.New[string, [sha256.Size]byte](bridgedCacheSize)
+	cache, _ := lru.New[string, bridgedMessage](bridgedCacheSize)
 
 	return cache
 }
 
-// bridgedKey identifies a message by its chat, without the topic, and its ID.
-func bridgedKey(rmsg config.Message) string {
-	chat, _, _ := strings.Cut(rmsg.Channel, "/")
+// messageKey identifies a message the way Telegram numbers them: messages in supergroups
+// and channels by their channel and ID, all others by their ID alone, as private chats
+// and basic groups share one sequence of IDs.
+func messageKey(peer tg.PeerClass, id int) string {
+	if channel, ok := peer.(*tg.PeerChannel); ok {
+		return strconv.FormatInt(channel.ChannelID, 10) + " " + strconv.Itoa(id)
+	}
 
-	return chat + " " + rmsg.ID
+	return strconv.Itoa(id)
 }
 
 // contentHash identifies what a message says: its text with formatting, and its file.
@@ -48,7 +58,7 @@ func contentHash(rmsg config.Message, m *tg.Message) [sha256.Size]byte {
 
 // remember records what a message bridged to the gateway said.
 func (b *Btelegrammt) remember(rmsg config.Message, m *tg.Message) {
-	b.bridged.Add(bridgedKey(rmsg), contentHash(rmsg, m))
+	b.bridged.Add(messageKey(m.PeerID, m.ID), bridgedMessage{hash: contentHash(rmsg, m), channel: rmsg.Channel})
 }
 
 func (b *Btelegrammt) handleEditMessage(ctx context.Context, e tg.Entities, u *tg.UpdateEditMessage) error {
@@ -77,7 +87,7 @@ func (b *Btelegrammt) relayEdit(ctx context.Context, e tg.Entities, msg tg.Messa
 	}
 
 	m, _ := msg.(*tg.Message)
-	key, hash := bridgedKey(rmsg), contentHash(rmsg, m)
+	key, hash := messageKey(m.PeerID, m.ID), contentHash(rmsg, m)
 
 	previous, known := b.bridged.Get(key)
 
@@ -86,12 +96,12 @@ func (b *Btelegrammt) relayEdit(ctx context.Context, e tg.Entities, msg tg.Messa
 		b.Log.Debugf("Not bridging an edit of message %s in %s: not bridged since the start", rmsg.ID, rmsg.Channel)
 
 		return
-	case previous == hash:
+	case previous.hash == hash:
 		// A reaction change, reported as an edit.
 		return
 	}
 
-	b.bridged.Add(key, hash)
+	b.bridged.Add(key, bridgedMessage{hash: hash, channel: rmsg.Channel})
 
 	// The text is complete before the file's comment is set, so the comment repeats it
 	// and bridges sending both skip it.
