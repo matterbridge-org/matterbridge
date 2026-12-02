@@ -45,9 +45,7 @@ func (b *Btelegrammt) Send(msg config.Message) (string, error) {
 		return "", nil
 	case msg.Event == config.EventMsgDelete:
 		return "", fmt.Errorf("deleting: %w", errNotImplemented)
-	case msg.ID != "":
-		return "", fmt.Errorf("editing: %w", errNotImplemented)
-	case msg.Text == "":
+	case msg.ID == "" && msg.Text == "":
 		return "", nil
 	}
 
@@ -57,6 +55,11 @@ func (b *Btelegrammt) Send(msg config.Message) (string, error) {
 
 	ctx, cancel := b.connectionContext()
 	defer cancel()
+
+	// The gateway gives an edit the ID of the message this bridge sent.
+	if msg.ID != "" {
+		return b.editText(ctx, msg)
+	}
 
 	return b.sendText(ctx, msg.Channel, msg.Username, msg.Text)
 }

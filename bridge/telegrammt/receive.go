@@ -45,6 +45,8 @@ func (b *Btelegrammt) relay(ctx context.Context, e tg.Entities, msg tg.MessageCl
 
 	b.Log.Debugf("<= Sending message from %s on %s to gateway", rmsg.Username, b.Account)
 
+	b.remember(rmsg)
+
 	b.Remote <- rmsg
 }
 

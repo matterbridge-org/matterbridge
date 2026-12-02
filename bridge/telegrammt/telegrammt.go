@@ -48,6 +48,7 @@ type Btelegrammt struct {
 	gaps       *updates.Manager
 	peers      *peers.Manager
 	dispatcher tg.UpdateDispatcher
+	bridged    *bridgedCache
 	cancel     context.CancelFunc
 	done       chan struct{}
 }
@@ -61,7 +62,8 @@ type settings struct {
 
 func New(cfg *bridge.Config) bridge.Bridger {
 	return &Btelegrammt{
-		Config: cfg, client: nil, gaps: nil, peers: nil, dispatcher: tg.UpdateDispatcher{}, cancel: nil, done: nil,
+		Config: cfg, client: nil, gaps: nil, peers: nil, dispatcher: tg.UpdateDispatcher{}, bridged: newBridgedCache(),
+		cancel: nil, done: nil,
 	}
 }
 
@@ -169,6 +171,8 @@ func (b *Btelegrammt) registerHandlers() {
 	b.dispatcher = tg.NewUpdateDispatcher()
 	b.dispatcher.OnNewMessage(b.handleNewMessage)
 	b.dispatcher.OnNewChannelMessage(b.handleNewChannelMessage)
+	b.dispatcher.OnEditMessage(b.handleEditMessage)
+	b.dispatcher.OnEditChannelMessage(b.handleEditChannelMessage)
 }
 
 // setUpClient creates the MTProto client with its peers and updates managers.
