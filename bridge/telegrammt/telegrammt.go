@@ -315,8 +315,20 @@ func (l gotdLogger) Log(_ context.Context, level gotdlog.Level, msg string, attr
 		fields[attr.Key] = attr.Value.String()
 	}
 
-	l.log.WithFields(fields).Log(logrusLevel(level), "gotd: "+msg)
+	logLevel := logrusLevel(level)
+
+	// gotd warns when Telegram reports a bad message that no call waits for. That's every
+	// keep-alive ping caught by a server salt change, which gotd then sends again by
+	// itself (mtproto/handle_bad_msg.go, as of gotd v0.166.1), so nothing is lost.
+	if msg == gotdNoCallback && logLevel == logrus.WarnLevel {
+		logLevel = logrus.DebugLevel
+	}
+
+	l.log.WithFields(fields).Log(logLevel, "gotd: "+msg)
 }
+
+// gotdNoCallback is gotd's warning for an error about a message no call waits for.
+const gotdNoCallback = "rpc callback not set"
 
 func logrusLevel(level gotdlog.Level) logrus.Level {
 	switch {

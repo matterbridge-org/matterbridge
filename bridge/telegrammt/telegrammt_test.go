@@ -148,3 +148,22 @@ func TestGotdLogger(t *testing.T) {
 	assert.Equal(t, logrus.WarnLevel, logrusLevel(gotdlog.LevelWarn))
 	assert.Equal(t, logrus.DebugLevel, logrusLevel(gotdlog.LevelDebug))
 }
+
+func TestGotdLoggerNoCallback(t *testing.T) {
+	logger, hook := logrustest.NewNullLogger()
+	logger.SetLevel(logrus.DebugLevel)
+
+	l := gotdLogger{log: logrus.NewEntry(logger)}
+
+	l.Log(t.Context(), gotdlog.LevelWarn, gotdNoCallback, gotdlog.Int64("msg_id", 1))
+
+	if entry := hook.LastEntry(); assert.NotNil(t, entry) {
+		assert.Equal(t, logrus.DebugLevel, entry.Level, "a bad message about a ping nobody waits for is no warning")
+	}
+
+	l.Log(t.Context(), gotdlog.LevelWarn, gotdNoCallback+" (result for unknown/expired request)")
+
+	if entry := hook.LastEntry(); assert.NotNil(t, entry) {
+		assert.Equal(t, logrus.WarnLevel, entry.Level, "a late result of a call stays a warning")
+	}
+}
