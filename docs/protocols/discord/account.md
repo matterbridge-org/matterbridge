@@ -56,9 +56,9 @@ Now it's time to invite your bot to your server. Don't worry about your bot bein
 
 Copy the client ID into this URL and go to it
 
-```https://discordapp.com/oauth2/authorize?&client_id=YOUR_CLIENT_ID_HERE&scope=bot&permissions=536870912```
+```https://discordapp.com/oauth2/authorize?&client_id=YOUR_CLIENT_ID_HERE&scope=bot&permissions=536879104```
 
-The weird number (536870912 = 0x20000000) corresponds to the "Manage Webhooks" permission. If you don't want to use `AutoWebhooks=true`, then you can use `0` instead, but you will need to configure the necessary webhooks manually.
+The weird number (536879104 = 0x20002000) corresponds to the "Manage Webhooks" (0x20000000) and "Manage Messages" (0x2000) permissions. "Manage Messages" lets the bot delete the messages it sent through webhooks when they are deleted in the other chats. If you don't want to use `AutoWebhooks=true`, then you can use `8192` (0x2000) instead, but you will need to configure the necessary webhooks manually.
 
 It will prompt you to select your server
 
