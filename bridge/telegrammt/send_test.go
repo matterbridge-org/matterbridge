@@ -4,8 +4,6 @@ import (
 	"testing"
 
 	"github.com/gotd/td/constant"
-	"github.com/gotd/td/telegram/message/entity"
-	"github.com/gotd/td/telegram/message/styling"
 	"github.com/gotd/td/tg"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -33,30 +31,46 @@ func TestParseChannel(t *testing.T) {
 	}
 }
 
-// styled returns the text and entities a styling option produces.
-func styled(t *testing.T, option styling.StyledTextOption) (string, []tg.MessageEntityClass) {
+// formatted returns the text and entities formatText makes with the given settings.
+func formatted(t *testing.T, settings, username, text string) (string, []tg.MessageEntityClass) {
 	t.Helper()
 
-	var builder entity.Builder
+	message, entities, err := newTestBridge(settings).formatText(username, text)
+	require.NoError(t, err)
 
-	require.NoError(t, styling.Perform(&builder, option))
-
-	return builder.Complete()
+	return message, entities
 }
 
-func TestStyledText(t *testing.T) {
-	text, entities := styled(t, newTestBridge("").styledText("<b>joe</b> ", "*hi*"))
+func TestFormatText(t *testing.T) {
+	text, entities := formatted(t, "", "<b>joe</b> ", "*hi*")
 	assert.Equal(t, "<b>joe</b> *hi*", text, "without MessageFormat the text is sent as it is")
 	assert.Empty(t, entities)
 
-	text, entities = styled(t, newTestBridge("MessageFormat=\"HTML\"\n").styledText("<b>joe</b> ", "**hi** <x>"))
+	text, entities = formatted(t, "MessageFormat=\"HTML\"\n", "<b>joe</b> ", "**hi** <x>")
 	assert.Equal(t, "joe hi <x>", text, "HTML: the nick is HTML, the message Markdown with its own HTML escaped")
 	assert.Equal(t, []tg.MessageEntityClass{
 		&tg.MessageEntityBold{Offset: 0, Length: 3},
 		&tg.MessageEntityBold{Offset: 4, Length: 2},
 	}, entities)
 
-	text, entities = styled(t, newTestBridge("MessageFormat=\"HTMLNick\"\n").styledText("<b>joe</b> ", "**hi** <x>"))
+	text, entities = formatted(t, "MessageFormat=\"HTMLNick\"\n", "<b>joe</b> ", "**hi** <x>")
 	assert.Equal(t, "joe **hi** <x>", text, "HTMLNick: only the nick is HTML")
 	assert.Equal(t, []tg.MessageEntityClass{&tg.MessageEntityBold{Offset: 0, Length: 3}}, entities)
+
+	text, entities = formatted(t, "MessageFormat=\"Markdown\"\n", "*joe* ", "_hi_")
+	assert.Equal(t, "joe hi", text, "Markdown: nick and message are the Bot API's legacy Markdown")
+	assert.Equal(t, []tg.MessageEntityClass{
+		&tg.MessageEntityBold{Offset: 0, Length: 3},
+		&tg.MessageEntityItalic{Offset: 4, Length: 2},
+	}, entities)
+
+	text, entities = formatted(t, "MessageFormat=\"MarkdownV2\"\n", "*joe* ", "__hi__")
+	assert.Equal(t, "joe hi", text, "MarkdownV2: nick and message are the Bot API's MarkdownV2")
+	assert.Equal(t, []tg.MessageEntityClass{
+		&tg.MessageEntityBold{Offset: 0, Length: 3},
+		&tg.MessageEntityUnderline{Offset: 4, Length: 2},
+	}, entities)
+
+	_, _, err := newTestBridge("MessageFormat=\"MarkdownV2\"\n").formatText("", "a.b")
+	assert.ErrorIs(t, err, errParseEntities, "text the Bot API would refuse isn't sent")
 }

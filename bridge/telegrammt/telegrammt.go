@@ -71,7 +71,6 @@ func (b *Btelegrammt) Connect() error {
 		return err
 	}
 
-	b.warnFormat()
 	b.registerHandlers()
 
 	err = b.setUpClient(s)

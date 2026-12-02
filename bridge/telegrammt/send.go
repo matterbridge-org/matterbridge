@@ -9,9 +9,9 @@ import (
 	"strings"
 
 	"github.com/gotd/td/constant"
-	"github.com/gotd/td/telegram/message"
+	"github.com/gotd/td/crypto"
+	"github.com/gotd/td/telegram/message/entity"
 	tghtml "github.com/gotd/td/telegram/message/html"
-	"github.com/gotd/td/telegram/message/styling"
 	"github.com/gotd/td/telegram/message/unpack"
 	"github.com/gotd/td/telegram/updates"
 	"github.com/gotd/td/tg"
@@ -73,16 +73,25 @@ func (b *Btelegrammt) sendText(ctx context.Context, channel, username, text stri
 		return "", fmt.Errorf("finding chat %s: %w", channel, err)
 	}
 
-	builder := &message.NewSender(b.client.API()).To(peer.InputPeer()).Builder
+	var req tg.MessagesSendMessageRequest
+
+	req.Peer, req.NoWebpage = peer.InputPeer(), b.GetBool(cfgDisableWebPagePreview)
+
+	req.Message, req.Entities, err = b.formatText(username, text)
+	if err != nil {
+		return "", fmt.Errorf("sending to %s: %w", channel, err)
+	}
+
 	if topic != 0 && topic != generalTopic {
-		builder = builder.Reply(topic)
+		req.ReplyTo = &tg.InputReplyToMessage{ReplyToMsgID: topic}
 	}
 
-	if b.GetBool(cfgDisableWebPagePreview) {
-		builder = builder.NoWebpage()
+	req.RandomID, err = crypto.RandInt64(crypto.DefaultRand())
+	if err != nil {
+		return "", fmt.Errorf("sending to %s: %w", channel, err)
 	}
 
-	id, err := unpack.MessageID(builder.StyledText(ctx, b.styledText(username, text)))
+	id, err := unpack.MessageID(b.client.API().MessagesSendMessage(ctx, &req))
 	if err != nil {
 		return "", fmt.Errorf("sending to %s: %w", channel, err)
 	}
@@ -90,29 +99,37 @@ func (b *Btelegrammt) sendText(ctx context.Context, channel, username, text stri
 	return strconv.Itoa(id), nil
 }
 
-// styledText applies MessageFormat to a message, as the Bot API bridge's parse modes do.
-// Over MTProto the client turns formatting into message entities, so HTML is parsed here.
-func (b *Btelegrammt) styledText(username, text string) styling.StyledTextOption {
+// formatText applies MessageFormat to a message, as the Bot API bridge's parse modes do.
+// Over MTProto the client turns formatting into message entities, so it's parsed here.
+func (b *Btelegrammt) formatText(username, text string) (string, []tg.MessageEntityClass, error) {
 	format := b.GetString(cfgMessageFormat)
 
 	switch {
 	case format == formatHTML:
 		// The renderer ends each block with a newline, which would end up in the message.
-		return tghtml.String(nil, username+strings.TrimSpace(makeHTML(html.EscapeString(text))))
+		return parseHTML(username + strings.TrimSpace(makeHTML(html.EscapeString(text))))
 	case strings.EqualFold(format, formatHTMLNick):
-		return tghtml.String(nil, username+html.EscapeString(text))
+		return parseHTML(username + html.EscapeString(text))
+	case format == formatMarkdown:
+		return parseMarkdown(username + text)
+	case format == formatMarkdownV2:
+		return parseMarkdownV2(username + text)
 	default:
-		return styling.Plain(username + text)
+		return username + text, nil, nil
 	}
 }
 
-// warnFormat reports a MessageFormat this bridge doesn't support yet; it sends plain text
-// instead.
-func (b *Btelegrammt) warnFormat() {
-	format := b.GetString(cfgMessageFormat)
-	if format == formatMarkdown || format == formatMarkdownV2 {
-		b.Log.Warnf("%s %q is not supported yet: messages are sent as plain text", cfgMessageFormat, format)
+func parseHTML(text string) (string, []tg.MessageEntityClass, error) {
+	var builder entity.Builder
+
+	err := tghtml.HTML(strings.NewReader(text), &builder, tghtml.Options{})
+	if err != nil {
+		return "", nil, fmt.Errorf("%w: %w", errParseEntities, err)
 	}
+
+	message, entities := builder.Complete()
+
+	return message, entities, nil
 }
 
 // parseChannel splits a channel in the config form, "chatid" or "chatid/topicid", into the
