@@ -56,16 +56,25 @@ func (b *Btelegrammt) Send(msg config.Message) (string, error) {
 	ctx, cancel := b.connectionContext()
 	defer cancel()
 
+	// A reply whose parent has no copy here says so instead.
+	if msg.ParentNotFound() {
+		msg.ParentID = ""
+		msg.Text = replyNotFound + msg.Text
+	}
+
 	// The gateway gives an edit the ID of the message this bridge sent.
 	if msg.ID != "" {
 		return b.editText(ctx, msg)
 	}
 
-	return b.sendText(ctx, msg.Channel, msg.Username, msg.Text)
+	parent, _ := strconv.Atoi(msg.ParentID)
+
+	return b.sendText(ctx, msg.Channel, msg.Username, msg.Text, parent)
 }
 
-// sendText sends a text message to a channel in the config form and returns its ID.
-func (b *Btelegrammt) sendText(ctx context.Context, channel, username, text string) (string, error) {
+// sendText sends a text message to a channel in the config form, as a reply to parent if
+// it isn't 0, and returns its ID.
+func (b *Btelegrammt) sendText(ctx context.Context, channel, username, text string, parent int) (string, error) {
 	chat, topic, err := parseChannel(channel)
 	if err != nil {
 		return "", err
@@ -85,8 +94,8 @@ func (b *Btelegrammt) sendText(ctx context.Context, channel, username, text stri
 		return "", fmt.Errorf("sending to %s: %w", channel, err)
 	}
 
-	if topic != 0 && topic != generalTopic {
-		req.ReplyTo = &tg.InputReplyToMessage{ReplyToMsgID: topic}
+	if reply := replyTo(topic, parent); reply != nil {
+		req.ReplyTo = reply
 	}
 
 	req.RandomID, err = crypto.RandInt64(crypto.DefaultRand())

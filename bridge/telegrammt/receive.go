@@ -35,7 +35,7 @@ func (b *Btelegrammt) relay(ctx context.Context, e tg.Entities, msg tg.MessageCl
 
 	// "/chatId" asks for the channel to put in the config, and isn't bridged.
 	if rmsg.Text == chatIDCommand {
-		_, err := b.sendText(ctx, rmsg.Channel, "", "ID of this chat: "+rmsg.Channel)
+		_, err := b.sendText(ctx, rmsg.Channel, "", "ID of this chat: "+rmsg.Channel, 0)
 		if err != nil {
 			b.Log.Warnf("Unable to send the chat ID to %s: %s", rmsg.Channel, err)
 		}
@@ -43,9 +43,13 @@ func (b *Btelegrammt) relay(ctx context.Context, e tg.Entities, msg tg.MessageCl
 		return
 	}
 
-	b.Log.Debugf("<= Sending message from %s on %s to gateway", rmsg.Username, b.Account)
-
 	b.remember(rmsg)
+
+	if m, ok := msg.(*tg.Message); ok {
+		b.decorate(ctx, e, m, &rmsg)
+	}
+
+	b.Log.Debugf("<= Sending message from %s on %s to gateway", rmsg.Username, b.Account)
 
 	b.Remote <- rmsg
 }

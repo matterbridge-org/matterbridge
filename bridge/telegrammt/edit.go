@@ -48,14 +48,14 @@ func (b *Btelegrammt) remember(rmsg config.Message) {
 	b.bridged.Add(bridgedKey(rmsg), contentHash(rmsg))
 }
 
-func (b *Btelegrammt) handleEditMessage(_ context.Context, e tg.Entities, u *tg.UpdateEditMessage) error {
-	b.relayEdit(e, u.Message)
+func (b *Btelegrammt) handleEditMessage(ctx context.Context, e tg.Entities, u *tg.UpdateEditMessage) error {
+	b.relayEdit(ctx, e, u.Message)
 
 	return nil
 }
 
-func (b *Btelegrammt) handleEditChannelMessage(_ context.Context, e tg.Entities, u *tg.UpdateEditChannelMessage) error {
-	b.relayEdit(e, u.Message)
+func (b *Btelegrammt) handleEditChannelMessage(ctx context.Context, e tg.Entities, u *tg.UpdateEditChannelMessage) error {
+	b.relayEdit(ctx, e, u.Message)
 
 	return nil
 }
@@ -63,7 +63,7 @@ func (b *Btelegrammt) handleEditChannelMessage(_ context.Context, e tg.Entities,
 // relayEdit sends an edited Telegram message to the gateway, with EditSuffix, unless
 // EditDisable is set, its content is unchanged, or it wasn't bridged since the bridge
 // started (the gateway couldn't match it to the copies in other chats either).
-func (b *Btelegrammt) relayEdit(e tg.Entities, msg tg.MessageClass) {
+func (b *Btelegrammt) relayEdit(ctx context.Context, e tg.Entities, msg tg.MessageClass) {
 	if b.GetBool(cfgEditDisable) {
 		return
 	}
@@ -90,6 +90,10 @@ func (b *Btelegrammt) relayEdit(e tg.Entities, msg tg.MessageClass) {
 	b.bridged.Add(key, hash)
 
 	rmsg.Text += b.GetString(cfgEditSuffix)
+
+	if m, ok := msg.(*tg.Message); ok {
+		b.decorate(ctx, e, m, &rmsg)
+	}
 
 	b.Log.Debugf("<= Sending edit of message %s from %s on %s to gateway", rmsg.ID, rmsg.Username, b.Account)
 

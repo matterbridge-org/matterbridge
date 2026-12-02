@@ -34,18 +34,18 @@ func TestRelayEdit(t *testing.T) {
 	inTopic := testMessage(&tg.PeerChannel{ChannelID: testChannelID}, &tg.PeerUser{UserID: testUserID}, "hello")
 	inTopic.ReplyTo = &tg.MessageReplyHeader{ForumTopic: true, ReplyToMsgID: 2}
 
-	b.relayEdit(e, inTopic)
+	b.relayEdit(t.Context(), e, inTopic)
 	assert.Empty(t, received(b), "an edit of a message not bridged since the start isn't bridged")
 
 	b.relay(t.Context(), e, inTopic)
 	require.Len(t, received(b), 1)
 
-	b.relayEdit(e, inTopic)
+	b.relayEdit(t.Context(), e, inTopic)
 	assert.Empty(t, received(b), "an edit with unchanged text, a reaction, isn't bridged")
 
 	edited := *inTopic
 	edited.Message = "hello again"
-	b.relayEdit(e, &edited)
+	b.relayEdit(t.Context(), e, &edited)
 
 	if sent := received(b); assert.Len(t, sent, 1, "a changed text is bridged") {
 		assert.Equal(t, "hello again (edited)", sent[0].Text, "with EditSuffix")
@@ -53,19 +53,19 @@ func TestRelayEdit(t *testing.T) {
 		assert.Equal(t, "-1005643173600/2", sent[0].Channel)
 	}
 
-	b.relayEdit(e, &edited)
+	b.relayEdit(t.Context(), e, &edited)
 	assert.Empty(t, received(b), "the same edit again isn't bridged")
 
 	noTopic := edited
 	noTopic.ReplyTo = nil
 	noTopic.Message = "third"
-	b.relayEdit(e, &noTopic)
+	b.relayEdit(t.Context(), e, &noTopic)
 	assert.Len(t, received(b), 1, "a message is known by its chat and ID, whatever its topic")
 
 	disabled := editBridge("EditDisable=true\n")
 	disabled.relay(t.Context(), e, inTopic)
 	received(disabled)
-	disabled.relayEdit(e, &edited)
+	disabled.relayEdit(t.Context(), e, &edited)
 	assert.Empty(t, received(disabled), "EditDisable stops edits")
 }
 
