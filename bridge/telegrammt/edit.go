@@ -99,6 +99,7 @@ func (b *Btelegrammt) relayEdit(ctx context.Context, e tg.Entities, msg tg.Messa
 
 	b.decorate(ctx, e, m, &rmsg)
 	b.attachFile(ctx, m, &rmsg)
+	b.attachAvatar(ctx, e, m, &rmsg)
 
 	b.Log.Debugf("<= Sending edit of message %s from %s on %s to gateway", rmsg.ID, rmsg.Username, b.Account)
 

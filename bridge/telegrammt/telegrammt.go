@@ -50,6 +50,7 @@ type Btelegrammt struct {
 	peers      *peers.Manager
 	dispatcher tg.UpdateDispatcher
 	bridged    *bridgedCache
+	avatars    *avatarCache
 	cancel     context.CancelFunc
 	done       chan struct{}
 }
@@ -64,7 +65,7 @@ type settings struct {
 func New(cfg *bridge.Config) bridge.Bridger {
 	return &Btelegrammt{
 		Config: cfg, client: nil, gaps: nil, peers: nil, dispatcher: tg.UpdateDispatcher{}, bridged: newBridgedCache(),
-		cancel: nil, done: nil,
+		avatars: newAvatarCache(), cancel: nil, done: nil,
 	}
 }
 

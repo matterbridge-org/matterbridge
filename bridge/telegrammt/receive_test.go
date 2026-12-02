@@ -11,6 +11,7 @@ const (
 	testChannelID = 5643173600
 	testChatID    = 5469998695
 	testUserID    = 2072504908
+	testUsername  = "joe"
 )
 
 func testMessage(peer tg.PeerClass, from tg.PeerClass, text string) *tg.Message {
@@ -27,7 +28,7 @@ func testMessage(peer tg.PeerClass, from tg.PeerClass, text string) *tg.Message 
 func testEntities() tg.Entities {
 	var user tg.User
 
-	user.ID, user.Username, user.FirstName, user.LastName = testUserID, "joe", "Joe", "Example"
+	user.ID, user.Username, user.FirstName, user.LastName = testUserID, testUsername, "Joe", "Example"
 
 	var channel tg.Channel
 
@@ -42,6 +43,8 @@ func testEntities() tg.Entities {
 }
 
 func TestChannelID(t *testing.T) {
+	channelID := func(m *tg.Message) string { return channelID(m.PeerID, m.ReplyTo) }
+
 	assert.Equal(t, "-5469998695", channelID(testMessage(&tg.PeerChat{ChatID: testChatID}, nil, "")),
 		"a basic group has the Bot API form -<id>")
 	assert.Equal(t, "-1005643173600", channelID(testMessage(&tg.PeerChannel{ChannelID: testChannelID}, nil, "")),

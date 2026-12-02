@@ -15,15 +15,25 @@ const (
 )
 
 func (b *Btelegrammt) handleNewMessage(ctx context.Context, e tg.Entities, u *tg.UpdateNewMessage) error {
-	b.relay(ctx, e, u.Message)
+	b.relayNew(ctx, e, u.Message)
 
 	return nil
 }
 
 func (b *Btelegrammt) handleNewChannelMessage(ctx context.Context, e tg.Entities, u *tg.UpdateNewChannelMessage) error {
-	b.relay(ctx, e, u.Message)
+	b.relayNew(ctx, e, u.Message)
 
 	return nil
+}
+
+func (b *Btelegrammt) relayNew(ctx context.Context, e tg.Entities, msg tg.MessageClass) {
+	if service, ok := msg.(*tg.MessageService); ok {
+		b.relayService(e, service)
+
+		return
+	}
+
+	b.relay(ctx, e, msg)
 }
 
 // relay sends a new Telegram message to the gateway.
@@ -49,6 +59,7 @@ func (b *Btelegrammt) relay(ctx context.Context, e tg.Entities, msg tg.MessageCl
 	b.remember(rmsg, m)
 	b.decorate(ctx, e, m, &rmsg)
 	b.attachFile(ctx, m, &rmsg)
+	b.attachAvatar(ctx, e, m, &rmsg)
 
 	b.Log.Debugf("<= Sending message from %s on %s to gateway", rmsg.Username, b.Account)
 
@@ -71,7 +82,7 @@ func (b *Btelegrammt) toRemote(e tg.Entities, msg tg.MessageClass) (config.Messa
 	}
 
 	rmsg.Account, rmsg.ID, rmsg.Text = b.Account, strconv.Itoa(m.ID), markEntities(m.Message, m.Entities)
-	rmsg.Channel = channelID(m)
+	rmsg.Channel = channelID(m.PeerID, m.ReplyTo)
 	rmsg.Username, rmsg.UserID = b.sender(e, m)
 	rmsg.Extra = make(map[string][]any)
 
@@ -145,12 +156,12 @@ func (b *Btelegrammt) userName(user *tg.User) string {
 	return name
 }
 
-// channelID returns the chat of a message in the form gateway configs use: the Bot API chat
-// ID, followed by "/<topic ID>" for a message in a forum topic.
-func channelID(m *tg.Message) string {
+// channelID returns the chat of a message, from its peer and reply header, in the form
+// gateway configs use: the Bot API chat ID, followed by "/<topic ID>" in a forum topic.
+func channelID(peer tg.PeerClass, replyTo tg.MessageReplyHeaderClass) string {
 	var id constant.TDLibPeerID
 
-	switch peer := m.PeerID.(type) {
+	switch peer := peer.(type) {
 	case *tg.PeerChannel:
 		id.Channel(peer.ChannelID)
 	case *tg.PeerChat:
@@ -161,7 +172,7 @@ func channelID(m *tg.Message) string {
 
 	channel := strconv.FormatInt(int64(id), 10)
 
-	reply, ok := m.ReplyTo.(*tg.MessageReplyHeader)
+	reply, ok := replyTo.(*tg.MessageReplyHeader)
 	if !ok || !reply.ForumTopic {
 		return channel
 	}

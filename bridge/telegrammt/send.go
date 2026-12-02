@@ -45,6 +45,8 @@ func (b *Btelegrammt) Send(msg config.Message) (string, error) {
 
 	switch {
 	case msg.Event == config.EventAvatarDownload:
+		b.cacheAvatar(&msg)
+
 		return "", nil
 	case msg.Event == config.EventMsgDelete:
 		return "", fmt.Errorf("deleting: %w", errNotImplemented)
