@@ -1,0 +1,152 @@
+package btelegrammt
+
+import (
+	"context"
+	"strconv"
+
+	"github.com/gotd/td/constant"
+	"github.com/gotd/td/tg"
+	"github.com/matterbridge-org/matterbridge/bridge/config"
+)
+
+const unknownUser = "unknown"
+
+func (b *Btelegrammt) handleNewMessage(_ context.Context, e tg.Entities, u *tg.UpdateNewMessage) error {
+	b.relay(e, u.Message)
+
+	return nil
+}
+
+func (b *Btelegrammt) handleNewChannelMessage(_ context.Context, e tg.Entities, u *tg.UpdateNewChannelMessage) error {
+	b.relay(e, u.Message)
+
+	return nil
+}
+
+// relay sends a new Telegram message to the gateway.
+func (b *Btelegrammt) relay(e tg.Entities, msg tg.MessageClass) {
+	rmsg, ok := b.toRemote(e, msg)
+	if !ok {
+		return
+	}
+
+	b.Log.Debugf("<= Sending message from %s on %s to gateway", rmsg.Username, b.Account)
+
+	b.Remote <- rmsg
+}
+
+// toRemote turns a Telegram message into a gateway message. It reports false for messages
+// that aren't bridged: service messages, the bot's own messages and messages without text.
+func (b *Btelegrammt) toRemote(e tg.Entities, msg tg.MessageClass) (config.Message, bool) {
+	var rmsg config.Message
+
+	m, ok := msg.(*tg.Message)
+	if !ok || m.Out || m.Message == "" {
+		return rmsg, false
+	}
+
+	rmsg.Account, rmsg.ID, rmsg.Text = b.Account, strconv.Itoa(m.ID), m.Message
+	rmsg.Channel = channelID(m)
+	rmsg.Username, rmsg.UserID = b.sender(e, m)
+	rmsg.Extra = make(map[string][]any)
+
+	return rmsg, true
+}
+
+// sender returns the name and ID of whoever sent a message, with the same rules as the Bot
+// API bridge: a user's name as UseFirstName or UseFullName ask, else the username, else the
+// first name; a chat posting as itself by its username, else its title; then the post's
+// author signature.
+func (b *Btelegrammt) sender(e tg.Entities, m *tg.Message) (string, string) {
+	from, ok := m.GetFromID()
+	if !ok {
+		// Posts in broadcast channels come from the channel itself.
+		from = m.PeerID
+	}
+
+	var name, id string
+
+	switch from := from.(type) {
+	case *tg.PeerUser:
+		id = strconv.FormatInt(from.UserID, 10)
+
+		if user, ok := e.Users[from.UserID]; ok {
+			name = b.userName(user)
+		}
+	case *tg.PeerChannel:
+		var tdlibID constant.TDLibPeerID
+
+		tdlibID.Channel(from.ChannelID)
+		id = strconv.FormatInt(int64(tdlibID), 10)
+
+		if channel, ok := e.Channels[from.ChannelID]; ok {
+			name = channel.Username
+			if name == "" {
+				name = channel.Title
+			}
+		}
+	}
+
+	if name == "" {
+		name = m.PostAuthor
+	}
+
+	if name == "" {
+		name = unknownUser
+	}
+
+	return name, id
+}
+
+func (b *Btelegrammt) userName(user *tg.User) string {
+	var name string
+
+	if b.GetBool("UseFirstName") {
+		name = user.FirstName
+	}
+
+	if b.GetBool("UseFullName") && user.FirstName != "" && user.LastName != "" {
+		name = user.FirstName + " " + user.LastName
+	}
+
+	if name == "" {
+		name = user.Username
+	}
+
+	if name == "" {
+		name = user.FirstName
+	}
+
+	return name
+}
+
+// channelID returns the chat of a message in the form gateway configs use: the Bot API chat
+// ID, followed by "/<topic ID>" for a message in a forum topic.
+func channelID(m *tg.Message) string {
+	var id constant.TDLibPeerID
+
+	switch peer := m.PeerID.(type) {
+	case *tg.PeerChannel:
+		id.Channel(peer.ChannelID)
+	case *tg.PeerChat:
+		id.Chat(peer.ChatID)
+	case *tg.PeerUser:
+		id.User(peer.UserID)
+	}
+
+	channel := strconv.FormatInt(int64(id), 10)
+
+	reply, ok := m.ReplyTo.(*tg.MessageReplyHeader)
+	if !ok || !reply.ForumTopic {
+		return channel
+	}
+
+	// The topic is the message that started it: a reply inside a topic names the topic in
+	// ReplyToTopID, a plain message in a topic only has it in ReplyToMsgID.
+	topic := reply.ReplyToTopID
+	if topic == 0 {
+		topic = reply.ReplyToMsgID
+	}
+
+	return channel + "/" + strconv.Itoa(topic)
+}

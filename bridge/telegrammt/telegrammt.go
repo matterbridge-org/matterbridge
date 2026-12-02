@@ -42,10 +42,11 @@ var (
 type Btelegrammt struct {
 	*bridge.Config
 
-	client *telegram.Client
-	gaps   *updates.Manager
-	cancel context.CancelFunc
-	done   chan struct{}
+	client     *telegram.Client
+	gaps       *updates.Manager
+	dispatcher tg.UpdateDispatcher
+	cancel     context.CancelFunc
+	done       chan struct{}
 }
 
 type settings struct {
@@ -56,7 +57,7 @@ type settings struct {
 }
 
 func New(cfg *bridge.Config) bridge.Bridger {
-	return &Btelegrammt{Config: cfg, client: nil, gaps: nil, cancel: nil, done: nil}
+	return &Btelegrammt{Config: cfg, client: nil, gaps: nil, dispatcher: tg.UpdateDispatcher{}, cancel: nil, done: nil}
 }
 
 func (b *Btelegrammt) Connect() error {
@@ -69,6 +70,10 @@ func (b *Btelegrammt) Connect() error {
 
 	// The updates manager fetches what Telegram reports as missed (updatesTooLong, gaps)
 	// before passing updates on.
+	b.dispatcher = tg.NewUpdateDispatcher()
+	b.dispatcher.OnNewMessage(b.handleNewMessage)
+	b.dispatcher.OnNewChannelMessage(b.handleNewChannelMessage)
+
 	var gapsConfig updates.Config
 
 	gapsConfig.Handler, gapsConfig.Logger = telegram.UpdateHandlerFunc(b.handleUpdates), logger
@@ -254,10 +259,10 @@ func (b *Btelegrammt) login(ctx context.Context, token string) (int64, error) {
 	return self.ID, nil
 }
 
-func (b *Btelegrammt) handleUpdates(_ context.Context, u tg.UpdatesClass) error {
+func (b *Btelegrammt) handleUpdates(ctx context.Context, u tg.UpdatesClass) error {
 	b.Log.Debugf("== Receiving updates %v", updateNames(u))
 
-	return nil
+	return b.dispatcher.Handle(ctx, u)
 }
 
 // gotdLogger passes gotd's log to the bridge's logger. gotd's info messages are about
@@ -307,21 +312,21 @@ func tokenBotID(token string) (int64, error) {
 
 // updateNames lists the type names of the updates in a container, for debug logs.
 func updateNames(u tg.UpdatesClass) []string {
-	var updates []tg.UpdateClass
+	var list []tg.UpdateClass
 
 	switch u := u.(type) {
 	case *tg.Updates:
-		updates = u.Updates
+		list = u.Updates
 	case *tg.UpdatesCombined:
-		updates = u.Updates
+		list = u.Updates
 	case *tg.UpdateShort:
-		updates = []tg.UpdateClass{u.Update}
+		list = []tg.UpdateClass{u.Update}
 	default:
 		return []string{u.TypeName()}
 	}
 
-	names := make([]string, 0, len(updates))
-	for _, update := range updates {
+	names := make([]string, 0, len(list))
+	for _, update := range list {
 		names = append(names, update.TypeName())
 	}
 
