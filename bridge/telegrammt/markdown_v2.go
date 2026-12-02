@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"strings"
-
-	"github.com/gotd/td/tg"
 )
 
 const (
@@ -46,7 +44,7 @@ func errNoEnd(e openEntity) error {
 // parseMarkdownV2 parses the Bot API's MarkdownV2: *bold*, _italic_, __underline__,
 // ~strikethrough~, ||spoiler||, `code`, ```pre```, [text](url), ![emoji](tg://emoji?id=),
 // >block quotes, with every reserved character escaped by \.
-func parseMarkdownV2(input string) (string, []tg.MessageEntityClass, error) {
+func parseMarkdownV2(input string) (string, []parsedEntity, error) {
 	p := markdownV2{text: []byte(input), canStartBlockquote: true}
 
 	for i := 0; i < len(p.text); i++ {
@@ -63,7 +61,9 @@ func parseMarkdownV2(input string) (string, []tg.MessageEntityClass, error) {
 		return "", nil, err
 	}
 
-	return string(p.text[:p.resultSize]), telegramEntities(p.entities), nil
+	sortEntities(p.entities)
+
+	return string(p.text[:p.resultSize]), p.entities, nil
 }
 
 func (p *markdownV2) write(c byte) {

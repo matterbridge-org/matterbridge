@@ -14,16 +14,26 @@ type markdownCase struct {
 	entities []tg.MessageEntityClass
 }
 
-func checkMarkdown(t *testing.T, parse func(string) (string, []tg.MessageEntityClass, error), cases map[string]markdownCase) {
+func checkMarkdown(t *testing.T, parse func(string) (string, []parsedEntity, error), cases map[string]markdownCase) {
 	t.Helper()
 
 	for name, tc := range cases {
-		text, entities, err := parse(tc.input)
+		text, parsed, err := parse(tc.input)
 		if assert.NoErrorf(t, err, "case '%s' failed", name) {
 			assert.Equalf(t, tc.text, text, "case '%s' failed", name)
-			assert.Equalf(t, tc.entities, entities, "case '%s' failed", name)
+			assert.Equalf(t, tc.entities, asTelegram(parsed), "case '%s' failed", name)
 		}
 	}
+}
+
+// asTelegram converts entities in their order.
+func asTelegram(parsed []parsedEntity) []tg.MessageEntityClass {
+	var entities []tg.MessageEntityClass
+	for _, e := range parsed {
+		entities = append(entities, e.telegram())
+	}
+
+	return entities
 }
 
 func TestParseMarkdown(t *testing.T) {

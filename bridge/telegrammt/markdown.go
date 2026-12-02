@@ -10,105 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-
-	"github.com/gotd/td/telegram/message/entity"
-	"github.com/gotd/td/tg"
 )
 
 var errParseEntities = errors.New("can't parse entities")
-
-type entityKind int
-
-const (
-	kindBold entityKind = iota
-	kindItalic
-	kindUnderline
-	kindStrikethrough
-	kindSpoiler
-	kindCode
-	kindPre
-	kindPreCode
-	kindTextURL
-	kindCustomEmoji
-	kindFormattedDate
-	kindBlockQuote
-	kindExpandableBlockQuote
-)
-
-// String returns TDLib's name for the entity type, used in its error messages.
-func (k entityKind) String() string {
-	return [...]string{
-		"Bold", "Italic", "Underline", "Strikethrough", "Spoiler", "Code", "Pre", "PreCode",
-		"TextUrl", "CustomEmoji", "Date", "BlockQuote", "ExpandableBlockQuote",
-	}[k]
-}
-
-// parsedEntity is an entity found by a parser, before it becomes a Telegram entity.
-type parsedEntity struct {
-	kind     entityKind
-	offset   int
-	length   int
-	argument string // the language of PreCode, the URL of TextUrl
-	userID   int64  // a tg://user link: a mention of that user
-	emojiID  int64
-	date     formattedDate
-}
-
-func (e parsedEntity) telegram() tg.MessageEntityClass {
-	offset, length := e.offset, e.length
-
-	switch {
-	case e.userID != 0:
-		return &tg.InputMessageEntityMentionName{Offset: offset, Length: length, UserID: &tg.InputUser{UserID: e.userID}}
-	case e.emojiID != 0:
-		return &tg.MessageEntityCustomEmoji{Offset: offset, Length: length, DocumentID: e.emojiID}
-	case e.date.date != 0:
-		return &tg.MessageEntityFormattedDate{
-			Relative: e.date.flags&dateRelative != 0, ShortTime: e.date.flags&dateShortTime != 0,
-			LongTime: e.date.flags&dateLongTime != 0, ShortDate: e.date.flags&dateShortDate != 0,
-			LongDate: e.date.flags&dateLongDate != 0, DayOfWeek: e.date.flags&dateDayOfWeek != 0,
-			Offset: offset, Length: length, Date: e.date.date,
-		}
-	}
-
-	switch e.kind {
-	case kindBold:
-		return &tg.MessageEntityBold{Offset: offset, Length: length}
-	case kindItalic:
-		return &tg.MessageEntityItalic{Offset: offset, Length: length}
-	case kindUnderline:
-		return &tg.MessageEntityUnderline{Offset: offset, Length: length}
-	case kindStrikethrough:
-		return &tg.MessageEntityStrike{Offset: offset, Length: length}
-	case kindSpoiler:
-		return &tg.MessageEntitySpoiler{Offset: offset, Length: length}
-	case kindCode:
-		return &tg.MessageEntityCode{Offset: offset, Length: length}
-	case kindPre, kindPreCode:
-		return &tg.MessageEntityPre{Offset: offset, Length: length, Language: e.argument}
-	case kindTextURL:
-		return &tg.MessageEntityTextURL{Offset: offset, Length: length, URL: e.argument}
-	case kindExpandableBlockQuote:
-		return &tg.MessageEntityBlockquote{Collapsed: true, Offset: offset, Length: length}
-	default:
-		return &tg.MessageEntityBlockquote{Offset: offset, Length: length}
-	}
-}
-
-func telegramEntities(parsed []parsedEntity) []tg.MessageEntityClass {
-	if len(parsed) == 0 {
-		return nil
-	}
-
-	entities := make([]tg.MessageEntityClass, 0, len(parsed))
-	for _, e := range parsed {
-		entities = append(entities, e.telegram())
-	}
-
-	entity.SortEntities(entities)
-
-	return entities
-}
 
 // utf16Units returns how many UTF-16 code units the UTF-8 sequence starting with byte c
 // adds: Telegram counts entity offsets and lengths in UTF-16.
@@ -156,7 +60,7 @@ func preLanguage(text []byte, i int) (string, int) {
 // link to the checked URL. It reports false when the Bot API drops the link.
 func linkEntity(url string) (parsedEntity, bool) {
 	if userID := linkUserID(url); userID != 0 {
-		return parsedEntity{kind: kindTextURL, userID: userID}, true
+		return parsedEntity{kind: kindMentionName, userID: userID}, true
 	}
 
 	url = checkedLink(url)
@@ -169,7 +73,7 @@ func linkEntity(url string) (parsedEntity, bool) {
 
 // parseMarkdown parses the Bot API's legacy Markdown: *bold*, _italic_, `code`,
 // ```pre```, [text](url), with \ escaping only _ * ` [.
-func parseMarkdown(input string) (string, []tg.MessageEntityClass, error) {
+func parseMarkdown(input string) (string, []parsedEntity, error) {
 	p := markdownV1{text: []byte(input)}
 
 	for i := 0; i < len(p.text); i++ {
@@ -193,7 +97,7 @@ func parseMarkdown(input string) (string, []tg.MessageEntityClass, error) {
 		}
 	}
 
-	return string(p.text[:p.resultSize]), telegramEntities(p.entities), nil
+	return string(p.text[:p.resultSize]), p.entities, nil
 }
 
 // markersV1 are the characters that start a legacy Markdown entity.

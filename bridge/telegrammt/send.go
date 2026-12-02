@@ -99,15 +99,29 @@ func (b *Btelegrammt) sendText(ctx context.Context, channel, username, text stri
 	return strconv.Itoa(id), nil
 }
 
-// formatText applies MessageFormat to a message, as the Bot API bridge's parse modes do.
-// Over MTProto the client turns formatting into message entities, so it's parsed here.
+// formatText applies MessageFormat to a message and cleans it, as the Bot API does with
+// the Bot API bridge's parse modes. Over MTProto the client turns formatting into message
+// entities, so it's done here.
 func (b *Btelegrammt) formatText(username, text string) (string, []tg.MessageEntityClass, error) {
+	message, entities, err := b.parseText(username, text)
+	if err != nil {
+		return "", nil, err
+	}
+
+	message, entities, err = fixFormattedText(message, entities)
+	if err != nil {
+		return "", nil, err
+	}
+
+	return message, inputEntities(entities), nil
+}
+
+func (b *Btelegrammt) parseText(username, text string) (string, []parsedEntity, error) {
 	format := b.GetString(cfgMessageFormat)
 
 	switch {
 	case format == formatHTML:
-		// The renderer ends each block with a newline, which would end up in the message.
-		return parseHTML(username + strings.TrimSpace(makeHTML(html.EscapeString(text))))
+		return parseHTML(username + makeHTML(html.EscapeString(text)))
 	case strings.EqualFold(format, formatHTMLNick):
 		return parseHTML(username + html.EscapeString(text))
 	case format == formatMarkdown:
@@ -119,7 +133,8 @@ func (b *Btelegrammt) formatText(username, text string) (string, []tg.MessageEnt
 	}
 }
 
-func parseHTML(text string) (string, []tg.MessageEntityClass, error) {
+// parseHTML parses the HTML the Bot API accepts with gotd's parser, which follows TDLib's.
+func parseHTML(text string) (string, []parsedEntity, error) {
 	var builder entity.Builder
 
 	err := tghtml.HTML(strings.NewReader(text), &builder, tghtml.Options{})
@@ -127,7 +142,16 @@ func parseHTML(text string) (string, []tg.MessageEntityClass, error) {
 		return "", nil, fmt.Errorf("%w: %w", errParseEntities, err)
 	}
 
-	message, entities := builder.Complete()
+	// Raw, not Complete: fixFormattedText does TDLib's trimming instead of gotd's.
+	message, telegramEntities := builder.Raw()
+
+	entities := make([]parsedEntity, 0, len(telegramEntities))
+
+	for _, e := range telegramEntities {
+		if parsed, ok := fromTelegram(e); ok {
+			entities = append(entities, parsed)
+		}
+	}
 
 	return message, entities, nil
 }
