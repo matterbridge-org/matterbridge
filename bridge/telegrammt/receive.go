@@ -9,24 +9,37 @@ import (
 	"github.com/matterbridge-org/matterbridge/bridge/config"
 )
 
-const unknownUser = "unknown"
+const (
+	unknownUser   = "unknown"
+	chatIDCommand = "/chatId"
+)
 
-func (b *Btelegrammt) handleNewMessage(_ context.Context, e tg.Entities, u *tg.UpdateNewMessage) error {
-	b.relay(e, u.Message)
+func (b *Btelegrammt) handleNewMessage(ctx context.Context, e tg.Entities, u *tg.UpdateNewMessage) error {
+	b.relay(ctx, e, u.Message)
 
 	return nil
 }
 
-func (b *Btelegrammt) handleNewChannelMessage(_ context.Context, e tg.Entities, u *tg.UpdateNewChannelMessage) error {
-	b.relay(e, u.Message)
+func (b *Btelegrammt) handleNewChannelMessage(ctx context.Context, e tg.Entities, u *tg.UpdateNewChannelMessage) error {
+	b.relay(ctx, e, u.Message)
 
 	return nil
 }
 
 // relay sends a new Telegram message to the gateway.
-func (b *Btelegrammt) relay(e tg.Entities, msg tg.MessageClass) {
+func (b *Btelegrammt) relay(ctx context.Context, e tg.Entities, msg tg.MessageClass) {
 	rmsg, ok := b.toRemote(e, msg)
 	if !ok {
+		return
+	}
+
+	// "/chatId" asks for the channel to put in the config, and isn't bridged.
+	if rmsg.Text == chatIDCommand {
+		_, err := b.sendText(ctx, rmsg.Channel, "", "ID of this chat: "+rmsg.Channel)
+		if err != nil {
+			b.Log.Warnf("Unable to send the chat ID to %s: %s", rmsg.Channel, err)
+		}
+
 		return
 	}
 

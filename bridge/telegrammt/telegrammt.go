@@ -15,7 +15,9 @@ import (
 	gotdlog "github.com/gotd/log"
 	"github.com/gotd/td/session"
 	"github.com/gotd/td/telegram"
+	"github.com/gotd/td/telegram/peers"
 	"github.com/gotd/td/telegram/updates"
+	"github.com/gotd/td/telegram/updates/hook"
 	"github.com/gotd/td/tg"
 	"github.com/matterbridge-org/matterbridge/bridge"
 	"github.com/matterbridge-org/matterbridge/bridge/config"
@@ -44,6 +46,7 @@ type Btelegrammt struct {
 
 	client     *telegram.Client
 	gaps       *updates.Manager
+	peers      *peers.Manager
 	dispatcher tg.UpdateDispatcher
 	cancel     context.CancelFunc
 	done       chan struct{}
@@ -57,7 +60,9 @@ type settings struct {
 }
 
 func New(cfg *bridge.Config) bridge.Bridger {
-	return &Btelegrammt{Config: cfg, client: nil, gaps: nil, dispatcher: tg.UpdateDispatcher{}, cancel: nil, done: nil}
+	return &Btelegrammt{
+		Config: cfg, client: nil, gaps: nil, peers: nil, dispatcher: tg.UpdateDispatcher{}, cancel: nil, done: nil,
+	}
 }
 
 func (b *Btelegrammt) Connect() error {
@@ -66,29 +71,13 @@ func (b *Btelegrammt) Connect() error {
 		return err
 	}
 
-	logger := gotdLogger{log: b.Log}
+	b.warnFormat()
+	b.registerHandlers()
 
-	// The updates manager fetches what Telegram reports as missed (updatesTooLong, gaps)
-	// before passing updates on.
-	b.dispatcher = tg.NewUpdateDispatcher()
-	b.dispatcher.OnNewMessage(b.handleNewMessage)
-	b.dispatcher.OnNewChannelMessage(b.handleNewChannelMessage)
-
-	var gapsConfig updates.Config
-
-	gapsConfig.Handler, gapsConfig.Logger = telegram.UpdateHandlerFunc(b.handleUpdates), logger
-	b.gaps = updates.New(gapsConfig)
-
-	var options telegram.Options
-
-	options.SessionStorage, err = b.sessionStorage(s.sessionFile)
+	err = b.setUpClient(s)
 	if err != nil {
 		return err
 	}
-
-	options.UpdateHandler, options.Logger = b.gaps, logger
-
-	b.client = telegram.NewClient(s.apiID, s.apiHash, options)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	ready := make(chan error, 1)
@@ -129,10 +118,6 @@ func (b *Btelegrammt) Disconnect() error {
 
 func (b *Btelegrammt) JoinChannel(_ config.ChannelInfo) error {
 	return nil
-}
-
-func (b *Btelegrammt) Send(_ config.Message) (string, error) {
-	return "", fmt.Errorf("sending: %w", errNotImplemented)
 }
 
 func (b *Btelegrammt) readSettings() (settings, error) {
@@ -178,6 +163,54 @@ func (b *Btelegrammt) sessionStorage(path string) (telegram.SessionStorage, erro
 	}
 
 	return &session.FileStorage{Path: path}, nil
+}
+
+// registerHandlers routes the updates the bridge handles to their handlers.
+func (b *Btelegrammt) registerHandlers() {
+	b.dispatcher = tg.NewUpdateDispatcher()
+	b.dispatcher.OnNewMessage(b.handleNewMessage)
+	b.dispatcher.OnNewChannelMessage(b.handleNewChannelMessage)
+}
+
+// setUpClient creates the MTProto client with its peers and updates managers.
+func (b *Btelegrammt) setUpClient(s settings) error {
+	logger := gotdLogger{log: b.Log}
+
+	var (
+		options telegram.Options
+		err     error
+	)
+
+	options.SessionStorage, err = b.sessionStorage(s.sessionFile)
+	if err != nil {
+		return err
+	}
+
+	// Pushed updates, and the updates in the results of our own calls, go through the
+	// updates manager, which fetches what Telegram reports as missed (updatesTooLong,
+	// gaps) before passing updates on.
+	options.UpdateHandler = telegram.UpdateHandlerFunc(func(ctx context.Context, u tg.UpdatesClass) error {
+		return b.gaps.Handle(ctx, u)
+	})
+	options.Middlewares = []telegram.Middleware{hook.UpdateHook(b.handleResultUpdates)}
+	options.Logger = logger
+
+	b.client = telegram.NewClient(s.apiID, s.apiHash, options)
+
+	// The peers manager keeps the users and chats seen in updates, with their access
+	// hashes, so sending to a configured chat ID needs no lookup once the chat was seen.
+	var peersOptions peers.Options
+
+	peersOptions.Logger = logger
+	b.peers = peersOptions.Build(b.client.API())
+
+	var gapsConfig updates.Config
+
+	gapsConfig.Handler = b.peers.UpdateHook(telegram.UpdateHandlerFunc(b.handleUpdates))
+	gapsConfig.AccessHasher, gapsConfig.Logger = b.peers, logger
+	b.gaps = updates.New(gapsConfig)
+
+	return nil
 }
 
 // run keeps the connection until ctx is cancelled. It reports on ready whether the login
@@ -243,20 +276,22 @@ func (b *Btelegrammt) login(ctx context.Context, token string) (int64, error) {
 		}
 	}
 
-	self, err := b.client.Self(ctx)
+	// Through the peers manager, which needs the bot's own ID to keep access hashes.
+	self, err := b.peers.Self(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("reading the bot's own user: %w", err)
 	}
 
 	// A session file saved for another bot would silently log in as that bot.
 	botID, _ := tokenBotID(token)
-	if self.ID != botID {
+	if self.ID() != botID {
 		return 0, fmt.Errorf("%w: delete %s or set another one", errOtherBot, cfgSessionFile)
 	}
 
-	b.Log.Infof("Logged in as @%s", self.Username)
+	username, _ := self.Username()
+	b.Log.Infof("Logged in as @%s", username)
 
-	return self.ID, nil
+	return self.ID(), nil
 }
 
 func (b *Btelegrammt) handleUpdates(ctx context.Context, u tg.UpdatesClass) error {
