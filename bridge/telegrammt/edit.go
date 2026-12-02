@@ -39,13 +39,16 @@ func bridgedKey(rmsg config.Message) string {
 	return chat + " " + rmsg.ID
 }
 
-func contentHash(rmsg config.Message) [sha256.Size]byte {
-	return sha256.Sum256([]byte(rmsg.Text))
+// contentHash identifies what a message says: its text with formatting, and its file.
+func contentHash(rmsg config.Message, m *tg.Message) [sha256.Size]byte {
+	file := fileHash(m)
+
+	return sha256.Sum256(append([]byte(rmsg.Text+"\x00"), file[:]...))
 }
 
 // remember records what a message bridged to the gateway said.
-func (b *Btelegrammt) remember(rmsg config.Message) {
-	b.bridged.Add(bridgedKey(rmsg), contentHash(rmsg))
+func (b *Btelegrammt) remember(rmsg config.Message, m *tg.Message) {
+	b.bridged.Add(bridgedKey(rmsg), contentHash(rmsg, m))
 }
 
 func (b *Btelegrammt) handleEditMessage(ctx context.Context, e tg.Entities, u *tg.UpdateEditMessage) error {
@@ -73,7 +76,8 @@ func (b *Btelegrammt) relayEdit(ctx context.Context, e tg.Entities, msg tg.Messa
 		return
 	}
 
-	key, hash := bridgedKey(rmsg), contentHash(rmsg)
+	m, _ := msg.(*tg.Message)
+	key, hash := bridgedKey(rmsg), contentHash(rmsg, m)
 
 	previous, known := b.bridged.Get(key)
 
@@ -89,11 +93,12 @@ func (b *Btelegrammt) relayEdit(ctx context.Context, e tg.Entities, msg tg.Messa
 
 	b.bridged.Add(key, hash)
 
+	// The text is complete before the file's comment is set, so the comment repeats it
+	// and bridges sending both skip it.
 	rmsg.Text += b.GetString(cfgEditSuffix)
 
-	if m, ok := msg.(*tg.Message); ok {
-		b.decorate(ctx, e, m, &rmsg)
-	}
+	b.decorate(ctx, e, m, &rmsg)
+	b.attachFile(ctx, m, &rmsg)
 
 	b.Log.Debugf("<= Sending edit of message %s from %s on %s to gateway", rmsg.ID, rmsg.Username, b.Account)
 

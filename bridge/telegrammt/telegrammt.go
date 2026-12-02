@@ -39,6 +39,7 @@ var (
 	errOtherBot       = errors.New("the session file belongs to another bot")
 	errConnectTimeout = errors.New("timed out connecting to Telegram")
 	errNotImplemented = errors.New("not implemented yet")
+	errBadSetting     = errors.New("bad setting")
 )
 
 type Btelegrammt struct {
@@ -69,6 +70,11 @@ func New(cfg *bridge.Config) bridge.Bridger {
 
 func (b *Btelegrammt) Connect() error {
 	s, err := b.readSettings()
+	if err != nil {
+		return err
+	}
+
+	err = b.checkMediaSettings()
 	if err != nil {
 		return err
 	}

@@ -33,8 +33,11 @@ func (b *Btelegrammt) relay(ctx context.Context, e tg.Entities, msg tg.MessageCl
 		return
 	}
 
+	m, _ := msg.(*tg.Message)
+	_, hasFile := messageFile(m)
+
 	// "/chatId" asks for the channel to put in the config, and isn't bridged.
-	if rmsg.Text == chatIDCommand {
+	if rmsg.Text == chatIDCommand && !hasFile {
 		_, err := b.sendText(ctx, rmsg.Channel, "", "ID of this chat: "+rmsg.Channel, 0)
 		if err != nil {
 			b.Log.Warnf("Unable to send the chat ID to %s: %s", rmsg.Channel, err)
@@ -43,11 +46,9 @@ func (b *Btelegrammt) relay(ctx context.Context, e tg.Entities, msg tg.MessageCl
 		return
 	}
 
-	b.remember(rmsg)
-
-	if m, ok := msg.(*tg.Message); ok {
-		b.decorate(ctx, e, m, &rmsg)
-	}
+	b.remember(rmsg, m)
+	b.decorate(ctx, e, m, &rmsg)
+	b.attachFile(ctx, m, &rmsg)
 
 	b.Log.Debugf("<= Sending message from %s on %s to gateway", rmsg.Username, b.Account)
 
@@ -55,12 +56,17 @@ func (b *Btelegrammt) relay(ctx context.Context, e tg.Entities, msg tg.MessageCl
 }
 
 // toRemote turns a Telegram message into a gateway message. It reports false for messages
-// that aren't bridged: service messages, the bot's own messages and messages without text.
+// that aren't bridged: service messages, the bot's own messages and messages with neither
+// text nor a file.
 func (b *Btelegrammt) toRemote(e tg.Entities, msg tg.MessageClass) (config.Message, bool) {
 	var rmsg config.Message
 
 	m, ok := msg.(*tg.Message)
-	if !ok || m.Out || m.Message == "" {
+	if !ok || m.Out {
+		return rmsg, false
+	}
+
+	if _, hasFile := messageFile(m); m.Message == "" && !hasFile {
 		return rmsg, false
 	}
 
