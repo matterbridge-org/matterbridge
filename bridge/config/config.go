@@ -438,7 +438,12 @@ func (c *config) GetStringSlice2D(key string) ([][]string, bool) {
 	c.RLock()
 	defer c.RUnlock()
 
-	res, ok := c.v.Get(key).([]any)
+	value := c.v.Get(key)
+	if value == nil {
+		return nil, false
+	}
+
+	res, ok := value.([]any)
 	if !ok {
 		c.logger.Errorf("GetStringSlice2D: key %s should be an array of strings", key)
 
