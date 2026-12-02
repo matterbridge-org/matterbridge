@@ -22,12 +22,15 @@ const (
 	mimeTgs  = "application/x-tgsticker"
 	mimeWebP = "image/webp"
 	mimePNG  = "image/png"
+	mimeJPEG = "image/jpeg"
+	mimeOgg  = "audio/ogg"
+	mimeMP4  = "video/mp4"
 )
 
 // mediaExtensions gives a file name to documents sent without one.
 var mediaExtensions = map[string]string{
-	"image/jpeg": ".jpg", mimePNG: ".png", "image/gif": ".gif", mimeWebP: ".webp",
-	"video/mp4": ".mp4", "video/webm": ".webm", "audio/mpeg": ".mp3", "audio/ogg": ".ogg",
+	mimeJPEG: ".jpg", mimePNG: ".png", "image/gif": ".gif", mimeWebP: ".webp",
+	mimeMP4: ".mp4", "video/webm": ".webm", "audio/mpeg": ".mp3", mimeOgg: ".ogg",
 	"audio/mp4": ".m4a", "audio/flac": ".flac", mimeTgs: ".tgs",
 }
 
@@ -83,7 +86,7 @@ func photoFile(photo *tg.Photo) (mediaFile, bool) {
 	}
 
 	return mediaFile{
-		id: photo.ID, name: strconv.FormatInt(photo.ID, 10) + ".jpg", size: int64(bestBytes), mime: "image/jpeg",
+		id: photo.ID, name: strconv.FormatInt(photo.ID, 10) + ".jpg", size: int64(bestBytes), mime: mimeJPEG,
 		location: &tg.InputPhotoFileLocation{
 			ID: photo.ID, AccessHash: photo.AccessHash, FileReference: photo.FileReference, ThumbSize: best,
 		},

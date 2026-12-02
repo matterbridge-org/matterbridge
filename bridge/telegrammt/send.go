@@ -16,6 +16,7 @@ import (
 	"github.com/gotd/td/telegram/updates"
 	"github.com/gotd/td/tg"
 	"github.com/matterbridge-org/matterbridge/bridge/config"
+	"github.com/matterbridge-org/matterbridge/bridge/helper"
 )
 
 const (
@@ -40,12 +41,14 @@ var (
 func (b *Btelegrammt) Send(msg config.Message) (string, error) {
 	b.Log.Debugf("=> Receiving %#v", msg)
 
+	files := b.messageFiles(&msg)
+
 	switch {
 	case msg.Event == config.EventAvatarDownload:
 		return "", nil
 	case msg.Event == config.EventMsgDelete:
 		return "", fmt.Errorf("deleting: %w", errNotImplemented)
-	case msg.ID == "" && msg.Text == "":
+	case msg.ID == "" && msg.Text == "" && len(files) == 0 && len(msg.Extra[config.EventFileFailureSize]) == 0:
 		return "", nil
 	}
 
@@ -56,20 +59,44 @@ func (b *Btelegrammt) Send(msg config.Message) (string, error) {
 	ctx, cancel := b.connectionContext()
 	defer cancel()
 
+	// Checked before the prefix below changes the text.
+	textInCaption := textInComments(&msg, files)
+
 	// A reply whose parent has no copy here says so instead.
 	if msg.ParentNotFound() {
 		msg.ParentID = ""
 		msg.Text = replyNotFound + msg.Text
 	}
 
-	// The gateway gives an edit the ID of the message this bridge sent.
+	// The gateway gives an edit the ID of the message this bridge sent. For files that's
+	// the first file's message, so an edit changes its caption; the files aren't sent again.
 	if msg.ID != "" {
 		return b.editText(ctx, msg)
 	}
 
 	parent, _ := strconv.Atoi(msg.ParentID)
 
-	return b.sendText(ctx, msg.Channel, msg.Username, msg.Text, parent)
+	// Notes about files too large to bridge.
+	for _, note := range helper.HandleExtra(&msg, b.General) {
+		_, err := b.sendText(ctx, msg.Channel, note.Username, note.Text, parent)
+		if err != nil {
+			b.Log.Errorf("Unable to send a file note to %s: %s", msg.Channel, err)
+		}
+	}
+
+	switch {
+	case len(files) == 0 && msg.Text == "":
+		return "", nil
+	case len(files) == 0:
+		return b.sendText(ctx, msg.Channel, msg.Username, msg.Text, parent)
+	case msg.Text != "" && !textInCaption:
+		_, err := b.sendText(ctx, msg.Channel, msg.Username, msg.Text, parent)
+		if err != nil {
+			return "", err
+		}
+	}
+
+	return b.sendFiles(ctx, &msg, files, parent)
 }
 
 // sendText sends a text message to a channel in the config form, as a reply to parent if
