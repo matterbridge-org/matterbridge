@@ -95,15 +95,17 @@ Bridge emoji reactions on bridged messages. A bridge sends its reactions to othe
 only when this is enabled for it, and shows reactions from other bridges only when this is
 enabled for it too.
 
-Supported in both directions by discord, slack, matrix, mattermost and whatsapp. Fluxer and
-stoat show reactions from other bridges, but their reactions are not bridged yet (their
-libraries don't deliver them). Other bridges, telegram included, never receive reactions.
+Supported in both directions by discord, slack, matrix, mattermost, whatsapp and
+telegrammt. Fluxer and stoat show reactions from other bridges, but their reactions are not
+bridged yet (their libraries don't deliver them). Other bridges, telegram included, never
+receive reactions.
 Slack and Mattermost setups that only use webhooks can't react.
 
 * Only standard emoji are bridged; custom emoji are dropped.
 * On each destination the bot shows one reaction per emoji, however many people used it,
-  and removes it when the last of them removes theirs. On WhatsApp the bot can only show
-  one reaction per message: the newest one wins.
+  and removes it when the last of them removes theirs. On WhatsApp and Telegram the bot can
+  only show one reaction per message: the newest one wins.
+* Telegram only accepts its own set of reaction emoji; the bot doesn't show others there.
 * Only reactions on messages bridged since matterbridge started, and among the last 5000
   messages per gateway, can be bridged.
 * On Matrix, a bot reaction sent before a restart can't be removed after it.
@@ -111,6 +113,7 @@ Slack and Mattermost setups that only use webhooks can't react.
 Some platforms need extra permissions:
 
 * discord: Add Reactions and Read Message History permissions
+* telegrammt: the bot must be an admin of the chat to see reactions
 * slack: `reactions:read` and `reactions:write` scopes, and the `reaction_added` and
   `reaction_removed` bot events in socket mode Events API mode
 

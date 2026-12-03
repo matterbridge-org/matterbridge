@@ -21,6 +21,7 @@ import (
 	"github.com/gotd/td/tg"
 	"github.com/matterbridge-org/matterbridge/bridge"
 	"github.com/matterbridge-org/matterbridge/bridge/config"
+	"github.com/matterbridge-org/matterbridge/bridge/helper"
 	"github.com/sirupsen/logrus"
 )
 
@@ -49,7 +50,10 @@ type Btelegrammt struct {
 	peers      *peers.Manager
 	dispatcher tg.UpdateDispatcher
 	bridged    *bridgedCache
+	sent       *sentCache
 	avatars    *avatarCache
+	reactions  *helper.SingleReaction
+	selfID     int64
 	cancel     context.CancelFunc
 	done       chan struct{}
 }
@@ -64,7 +68,7 @@ type settings struct {
 func New(cfg *bridge.Config) bridge.Bridger {
 	return &Btelegrammt{
 		Config: cfg, client: nil, gaps: nil, peers: nil, dispatcher: tg.UpdateDispatcher{}, bridged: newBridgedCache(),
-		avatars: newAvatarCache(), cancel: nil, done: nil,
+		sent: newSentCache(), avatars: newAvatarCache(), reactions: newBotReactions(), selfID: 0, cancel: nil, done: nil,
 	}
 }
 
@@ -181,6 +185,7 @@ func (b *Btelegrammt) registerHandlers() {
 	b.dispatcher.OnEditChannelMessage(b.handleEditChannelMessage)
 	b.dispatcher.OnDeleteMessages(b.handleDeleteMessages)
 	b.dispatcher.OnDeleteChannelMessages(b.handleDeleteChannelMessages)
+	b.dispatcher.OnBotMessageReaction(b.handleBotMessageReaction)
 }
 
 // setUpClient creates the MTProto client with its peers and updates managers.
@@ -237,6 +242,9 @@ func (b *Btelegrammt) run(ctx context.Context, token string, ready chan<- error,
 		if loginErr != nil {
 			return loginErr
 		}
+
+		// Set before the updates manager starts the handlers that read it.
+		b.selfID = selfID
 
 		var opts updates.AuthOptions
 

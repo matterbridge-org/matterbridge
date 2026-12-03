@@ -100,6 +100,22 @@ func (b *Btelegrammt) sender(e tg.Entities, m *tg.Message) (string, string) {
 		from = m.PeerID
 	}
 
+	name, id := b.peerName(e, from)
+
+	if name == "" {
+		name = m.PostAuthor
+	}
+
+	if name == "" {
+		name = unknownUser
+	}
+
+	return name, id
+}
+
+// peerName returns the name and ID of a user or of a chat acting as itself, with the
+// sender rules; the name is empty when Telegram didn't send the user or chat.
+func (b *Btelegrammt) peerName(e tg.Entities, from tg.PeerClass) (string, string) {
 	var name, id string
 
 	switch from := from.(type) {
@@ -121,14 +137,6 @@ func (b *Btelegrammt) sender(e tg.Entities, m *tg.Message) (string, string) {
 				name = channel.Title
 			}
 		}
-	}
-
-	if name == "" {
-		name = m.PostAuthor
-	}
-
-	if name == "" {
-		name = unknownUser
 	}
 
 	return name, id

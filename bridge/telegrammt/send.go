@@ -61,8 +61,11 @@ func (b *Btelegrammt) Send(msg config.Message) (string, error) {
 	ctx, cancel := b.connectionContext()
 	defer cancel()
 
-	if msg.Event == config.EventMsgDelete {
+	switch {
+	case msg.Event == config.EventMsgDelete:
 		return "", b.deleteMessage(ctx, msg)
+	case msg.IsReaction():
+		return "", b.sendReaction(ctx, msg)
 	}
 
 	return b.sendMessage(ctx, msg, files)
@@ -95,19 +98,28 @@ func (b *Btelegrammt) sendMessage(ctx context.Context, msg config.Message, files
 		}
 	}
 
+	var (
+		id  string
+		err error
+	)
+
 	switch {
 	case len(files) == 0 && msg.Text == "":
 		return "", nil
 	case len(files) == 0:
-		return b.sendText(ctx, msg.Channel, msg.Username, msg.Text, parent)
+		id, err = b.sendText(ctx, msg.Channel, msg.Username, msg.Text, parent)
 	case msg.Text != "" && !textInCaption:
-		_, err := b.sendText(ctx, msg.Channel, msg.Username, msg.Text, parent)
-		if err != nil {
-			return "", err
-		}
+		_, err = b.sendText(ctx, msg.Channel, msg.Username, msg.Text, parent)
 	}
 
-	return b.sendFiles(ctx, &msg, files, parent)
+	if err == nil && len(files) > 0 {
+		id, err = b.sendFiles(ctx, &msg, files, parent)
+	}
+
+	// Reactions on the message name no topic.
+	b.rememberSent(msg.Channel, id)
+
+	return id, err
 }
 
 // sendText sends a text message to a channel in the config form, as a reply to parent if
