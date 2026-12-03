@@ -5,8 +5,7 @@
     Server="irc.myfooserver.com:6667"
     Nick="matterbot"
 
-# Can also connect to multiple different servers of the same protocol:
-[irc]
+    # Can also connect to multiple different servers of the same protocol:
     [irc.bar]
     Server="irc.mybarserver.com:6667"
     Nick="matterbot"
