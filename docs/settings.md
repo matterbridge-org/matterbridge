@@ -96,9 +96,8 @@ only when this is enabled for it, and shows reactions from other bridges only wh
 enabled for it too.
 
 Supported in both directions by discord, slack, matrix, mattermost, whatsapp and
-telegrammt. Fluxer and stoat show reactions from other bridges, but their reactions are not
-bridged yet (their libraries don't deliver them). Other bridges, telegram included, never
-receive reactions.
+telegram. Fluxer and stoat show reactions from other bridges, but their reactions are not
+bridged yet (their libraries don't deliver them). Other bridges never receive reactions.
 Slack and Mattermost setups that only use webhooks can't react.
 
 * Only standard emoji are bridged; custom emoji are dropped.
@@ -113,7 +112,7 @@ Slack and Mattermost setups that only use webhooks can't react.
 Some platforms need extra permissions:
 
 * discord: Add Reactions and Read Message History permissions
-* telegrammt: the bot must be an admin of the chat to see reactions
+* telegram: the bot must be an admin of the chat to see reactions
 * slack: `reactions:read` and `reactions:write` scopes, and the `reaction_added` and
   `reaction_removed` bot events in socket mode Events API mode
 
