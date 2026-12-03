@@ -3,9 +3,10 @@
 > [!WARNING]
 > This page explains the basic concepts for configuring matterbridge, and gives a very simple example.
 > For more complete configuration options refer to:
->   - [settings.md](settings.md) for global settings
->   - [protocols/](protocols/) documentation folder for protocol-specific settings
->   - [advanced/](advanced/) documentation folder for advanced settings, such as Tengo scripting and media servers (TODO: rewrite those docs)
+>
+> - [settings.md](settings.md) for global settings
+> - [protocols/](protocols/) documentation folder for protocol-specific settings
+> - [advanced/](advanced/) documentation folder for advanced settings, such as Tengo scripting and media servers (TODO: rewrite those docs)
 
 ## Concepts
 
@@ -31,10 +32,12 @@ A basic account configuration looks like this:
 
 ```toml
 # Telegram has only one server (no need to specify the address),
-# does not have usernames/passwords for bots (only API tokens)
-# and does not allow to configure the bot name.
+# does not have usernames/passwords for bots (only API tokens
+# and API credentials) and does not allow to configure the bot name.
 [telegram.myaccount]
 Token="MySecretBotToken"
+ApiID=1234567
+ApiHash="MySecretApiHash"
 ```
 
 As explained, you can have different identities on the same network/protocol:

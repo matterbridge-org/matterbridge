@@ -17,6 +17,11 @@
 - xmpp: `WebhookURL` for slack-compatible webhooks has been removed (see XMPP docs) ; you can
   open an issue if you'd like to use it again and can document the setup
 - Go required version is now v1.26
+- telegram: The bridge now connects over MTProto, Telegram's client protocol, instead of the
+  Bot API. Every telegram account needs the new `ApiID` and `ApiHash` settings (from
+  <https://my.telegram.org/apps>), and should set `SessionFile` to keep the bot's login between
+  starts. `Token` and channel IDs are unchanged; `UseInsecureURL` no longer has any effect.
+  See "Moving from the old Telegram bridge" in [docs/protocols/telegram](docs/protocols/telegram/README.md).
 - `MediaServerUpload` has been deprecated ([#30](https://github.com/matterbridge-org/matterbridge/issues/30)),
   because we don't know how to make it work and were improving those parts of the codebase.
   If you were successfully using it, your feedback is welcome and we may reintroduce it.
@@ -35,7 +40,7 @@
   - matterbridge is now built with whatsappmulti backend enabled by default, unless the `nowhatsappmulti` build tag is passed
   - Docker images are now automatically built and published to `ghcr.io/matterbridge-org/matterbridge` ([#86](https://github.com/matterbridge-org/matterbridge/pull/86))
   - matterbridge will now apply a default `RemoteNickFormat` setting of `"[{PROTOCOL}] <{NICK}> "` which may be overridden by individual bridge settings, environment variables, or the `General` section of the config file, fulfilling the enhancement requested at ([#162](https://github.com/matterbridge-org/matterbridge/issues/162))
-  - emoji reactions can now be bridged with the new `Reactions` setting (off by default): in both directions for discord, slack, matrix, mattermost and whatsapp, and to fluxer and stoat. See the `Reactions` section in [docs/settings.md](docs/settings.md) for the permissions each platform needs.
+  - emoji reactions can now be bridged with the new `Reactions` setting (off by default): in both directions for discord, slack, matrix, mattermost, whatsapp and telegram, and to fluxer and stoat. See the `Reactions` section in [docs/settings.md](docs/settings.md) for the permissions each platform needs.
 - matrix
   - Supports MSC4144/puppeting ([#232](https://github.com/matterbridge-org/matterbridge/pulls/232)). See also [MSC4144](https://github.com/matrix-org/matrix-spec-proposals/pulls/4144). Note that this is useless unless you have a client that can display these. Clients that don't will fall back to displaying e.g. `Nick: msg`.
   - the Viper configuration functions have been updated to defer a panic-handling function instead of deferring their RWMutex RUnlock calls.  This became necessary due to the new "SetVal" function, which may be used to override a configuration setting; this is now the first time a write lock has been used within the config package.  Otherwise, obtaining a write lock could have caused matterbridge to behave as a single-threaded application, due to the numerous RLock calls made from multiple bridges during runtime.
@@ -69,6 +74,10 @@
 - stoat
   - Add new Stoat bridge ([#261](https://github.com/matterbridge-org/matterbridge/pull/261))
   - Now includes support for self-hosted Stoat instances ([#265](https://github.com/matterbridge-org/matterbridge/pull/265))
+- telegram
+  - Deleted messages are now bridged in both directions. Telegram tells bots about deletions
+    in supergroups and channels only with the chat's next update.
+  - Strikethrough is now bridged, and nested formatting keeps its place.
 
 ## Bugfixes
 
@@ -117,6 +126,7 @@
 - xmpp: go-xmpp updated to xmppo/go-xmpp v0.3.1
 - whatsapp: whatsmeow updated to v20260722203353 ([#13](https://github.com/matterbridge-org/matterbridge/pull/13) thanks @alvindimas05, [#248](https://github.com/matterbridge-org/matterbridge/pull/248))
 - whatsapp: whatsmeow updated to v20261130232652, fixing the WhatsApp 405 client outdated error ([#281](https://github.com/matterbridge-org/matterbridge/pull/281))
+- telegram: the unmaintained telegram-bot-api fork is replaced by gotd/td v0.166.1
 
 ## Minor changes
 

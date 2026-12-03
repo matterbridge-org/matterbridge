@@ -1026,10 +1026,24 @@ QuoteFormat="{MESSAGE} (re @{QUOTENICK}: {QUOTEMESSAGE})"
 #In this example we use [telegram.secure]
 #REQUIRED
 [telegram.secure]
-#Token to connect with telegram API
+#Token of the bot. matterbridge logs in as this bot over MTProto, Telegram's client protocol.
 #See https://core.telegram.org/bots#6-botfather and https://www.linkedin.com/pulse/telegram-bots-beginners-marco-frau
 #REQUIRED
-Token="Yourtokenhere"
+Token="123456789:Yourtokenhere"
+
+#API credentials, which MTProto needs even for bots: "App api_id" and "App api_hash".
+#Log in at https://my.telegram.org with any Telegram account, open "API development tools"
+#and create an application. matterbridge only logs in as the bot, never as that account.
+#Keep the hash secret, like the token.
+#REQUIRED
+ApiID=1234567
+ApiHash="0123456789abcdef0123456789abcdef"
+
+#File where the bot's login is saved, so it doesn't log in again on every start.
+#matterbridge creates it and its folder, readable by the owner only. Keep it private.
+#It belongs to one bot: when you change Token to another bot, delete it or set another path.
+#OPTIONAL (default empty: the login is kept in memory only)
+SessionFile="/var/lib/matterbridge/telegram.session"
 
 ## RELOADABLE SETTINGS
 ## Settings below can be reloaded by editing the file
@@ -1057,12 +1071,6 @@ UseFirstName=false
 #If all names are empty, username will be "unknown"
 #OPTIONAL (default false)
 UseFullName=false
-
-#WARNING! If enabled this will relay GIF/stickers/documents and other attachments as URLs
-#Those URLs will contain your bot-token. This may not be what you want.
-#For now there is no secure way to relay GIF/stickers/documents without seeing your token.
-#OPTIONAL (default false)
-UseInsecureURL=false
 
 #Disable quoted/reply messages
 #OPTIONAL (default false)
