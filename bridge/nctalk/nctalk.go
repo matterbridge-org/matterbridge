@@ -201,8 +201,8 @@ func (b *Btalk) handleSendingFile(msg *config.Message, r *Broom) error {
 		}
 
 		message := ""
-		if fi.Comment != "" {
-			message += fi.Comment + " "
+		if comment := msg.FileComment(&fi); comment != "" {
+			message += comment + " "
 		}
 		message += fi.URL
 		_, err := b.sendText(r, msg, message)

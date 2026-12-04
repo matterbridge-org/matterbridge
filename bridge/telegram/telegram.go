@@ -19,6 +19,9 @@ const (
 	HTMLFormat  = "HTML"
 	HTMLNick    = "htmlnick"
 	MarkdownV2  = "MarkdownV2"
+
+	// captionLimit is the longest media caption Telegram accepts, in UTF-16 code units.
+	captionLimit = 1024
 )
 
 type Btelegram struct {
