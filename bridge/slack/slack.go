@@ -54,6 +54,7 @@ const (
 	sMessageChanged      = "message_changed"
 	sMessageDeleted      = "message_deleted"
 	sMessageReplied      = "message_replied"
+	sMessageItem         = "message"
 	sSlackAttachment     = "slack_attachment"
 	sPinnedItem          = "pinned_item"
 	sUnpinnedItem        = "unpinned_item"
@@ -66,6 +67,7 @@ const (
 	sSystemUser          = "system"
 	sSlackBotUser        = "slackbot"
 	cfileDownloadChannel = "file_download_channel"
+	cReactionName        = "reaction_name"
 
 	tokenConfig           = "Token"
 	appTokenConfig        = "AppToken"
@@ -238,6 +240,15 @@ func (b *Bslack) Send(msg config.Message) (string, error) {
 		b.Log.Debugf("=> Receiving %#v", msg)
 	}
 
+	if msg.IsReaction() {
+		// Webhooks can't react.
+		if b.GetString(tokenConfig) == "" {
+			return "", nil
+		}
+
+		return "", b.sendReaction(&msg)
+	}
+
 	msg.Text = helper.ClipMessage(msg.Text, messageLength, b.GetString("MessageClipped"))
 	msg.Text = b.replaceCodeFence(msg.Text)
 
@@ -380,6 +391,89 @@ func (b *Bslack) sendAPI(msg config.Message) (string, error) {
 
 	// Post message.
 	return b.postMessage(&msg, channelInfo)
+}
+
+var errNoReactionName = errors.New("slack knows none of the emoji's names")
+
+// sendReaction adds or removes the bot's reaction on a message. Slack wants a name, and
+// the emoji library has several per emoji that Slack may not all know, so it tries each
+// until Slack accepts one, and remembers that one.
+func (b *Bslack) sendReaction(msg *config.Message) error {
+	channelInfo, err := b.channels.getChannel(msg.Channel)
+	if err != nil {
+		return fmt.Errorf("could not send reaction: %w", err)
+	}
+
+	item := slack.NewRefToMessage(channelInfo.ID, msg.ID)
+
+	names := b.reactionNames(msg.Text)
+	for _, name := range names {
+		err = b.reactionRequest(msg.Event, name, item)
+		if slackError(err) == "invalid_name" {
+			continue
+		}
+
+		if err == nil {
+			b.cache.Add(cReactionName+msg.Text, name)
+		}
+
+		return err
+	}
+
+	return fmt.Errorf("%w: %q (tried %v)", errNoReactionName, msg.Text, names)
+}
+
+func (b *Bslack) reactionNames(emoji string) []string {
+	if name, ok := b.cache.Get(cReactionName + emoji); ok {
+		if s, ok := name.(string); ok {
+			return []string{s}
+		}
+	}
+
+	names := helper.EmojiNames(emoji)
+	if tone := helper.SkinTone(emoji); tone > 0 {
+		// Slack numbers skin tones from 2 (lightest) to 6.
+		for i := range names {
+			names[i] += fmt.Sprintf("::skin-tone-%d", tone+1)
+		}
+	}
+
+	return names
+}
+
+func (b *Bslack) reactionRequest(event, name string, item slack.ItemRef) error {
+	for {
+		var err error
+		if event == config.EventReactionAdd {
+			err = b.sc.AddReaction(name, item)
+		} else {
+			err = b.sc.RemoveReaction(name, item)
+		}
+
+		// The bot's reaction is already as asked, for example after a restart.
+		if code := slackError(err); code == "already_reacted" || code == "no_reaction" {
+			return nil
+		}
+
+		if err == nil {
+			return nil
+		}
+
+		err = handleRateLimit(b.Log, err)
+		if err != nil {
+			return err
+		}
+	}
+}
+
+// slackError returns Slack's error code, or "" for other errors.
+func slackError(err error) string {
+	slackErr, ok := errors.AsType[slack.SlackErrorResponse](err)
+	if !ok {
+		return ""
+	}
+
+	return slackErr.Err
 }
 
 func (b *Bslack) startSocketEAPIConnection(ctx context.Context) {

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	lru "github.com/hashicorp/golang-lru/v2"
 	"github.com/matterbridge-org/matterbridge/bridge"
 	"github.com/matterbridge-org/matterbridge/bridge/config"
 	"github.com/matterbridge-org/matterbridge/bridge/helper"
@@ -25,6 +26,7 @@ type Bmattermost struct {
 	avatarMap      map[string]string
 	channelsMutex  sync.RWMutex
 	channelInfoMap map[string]*config.ChannelInfo
+	postTexts      *lru.Cache[string, string]
 }
 
 const mattermostPlugin = "mattermost.plugin"
@@ -38,6 +40,7 @@ func New(cfg *bridge.Config) bridge.Bridger {
 
 	b.v6 = b.GetBool("v6")
 	b.uuid = xid.New().String()
+	b.postTexts, _ = lru.New[string, string](5000)
 
 	return b
 }
@@ -134,6 +137,15 @@ func (b *Bmattermost) Send(msg config.Message) (string, error) {
 	// map the file SHA to our user (caches the avatar)
 	if msg.Event == config.EventAvatarDownload {
 		return b.cacheAvatar(&msg)
+	}
+
+	if msg.IsReaction() {
+		// Webhooks can't react.
+		if b.mc == nil {
+			return "", nil
+		}
+
+		return "", b.sendReaction(&msg)
 	}
 
 	// Use webhook to send the message

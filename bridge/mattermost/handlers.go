@@ -83,9 +83,11 @@ func (b *Bmattermost) handleMatter() {
 	for message := range messages {
 		message.Avatar = helper.GetAvatar(b.avatarMap, message.UserID, b.General)
 		message.Account = b.Account
-		message.Text, ok = b.replaceAction(message.Text)
-		if ok {
-			message.Event = config.EventUserAction
+		if !message.IsReaction() {
+			message.Text, ok = b.replaceAction(message.Text)
+			if ok {
+				message.Event = config.EventUserAction
+			}
 		}
 		b.Log.Debugf("<= Sending message from %s on %s to gateway", message.Username, b.Account)
 		b.Log.Debugf("<= Message is %#v", message)
@@ -98,10 +100,20 @@ func (b *Bmattermost) handleMatterClient(messages chan *config.Message) {
 	for message := range b.mc.MessageChan {
 		b.Log.Debugf("%#v %#v", message.Raw.GetData(), message.Raw.EventType())
 
+		if isReactionEvent(message) {
+			if rmsg := b.handleReaction(message); rmsg != nil {
+				messages <- rmsg
+			}
+
+			continue
+		}
+
 		if b.skipMessage(message) {
 			b.Log.Debugf("Skipped message: %#v", message)
 			continue
 		}
+
+		b.rememberPostText(message)
 
 		channelName := b.getChannelName(message.Post.ChannelId)
 		if channelName == "" {
@@ -190,7 +202,7 @@ func (b *Bmattermost) handleUploadFile(msg *config.Message) (string, error) {
 
 //nolint:forcetypeassert
 func (b *Bmattermost) handleProps(rmsg *config.Message, message *matterclient.Message) {
-	props := message.Post.Props
+	props := message.Post.GetProps()
 	if props == nil {
 		return
 	}

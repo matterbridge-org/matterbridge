@@ -14,6 +14,7 @@ import (
 	"github.com/kyokomi/emoji/v2"
 	"github.com/matterbridge-org/matterbridge/bridge"
 	"github.com/matterbridge-org/matterbridge/bridge/config"
+	"github.com/matterbridge-org/matterbridge/bridge/helper"
 	"github.com/matterbridge-org/matterbridge/gateway/bridgemap"
 	"github.com/matterbridge-org/matterbridge/internal"
 	"github.com/sirupsen/logrus"
@@ -30,8 +31,10 @@ type Gateway struct {
 	Message        chan config.Message
 	Name           string
 	Messages       *lru.Cache[string, []*BrMsgID]
+	Origins        *lru.Cache[string, string]
 
-	logger *logrus.Entry
+	logger    *logrus.Entry
+	reactions *lru.Cache[string, *reactionState]
 }
 
 type BrMsgID struct {
@@ -120,14 +123,18 @@ func New(rootLogger *logrus.Logger, cfg *config.Gateway, r *Router) *Gateway {
 	logger := rootLogger.WithFields(logrus.Fields{"prefix": "gateway"})
 
 	cache, _ := lru.New[string, []*BrMsgID](5000)
+	origins, _ := lru.New[string, string](5000)
+	reactions, _ := lru.New[string, *reactionState](5000)
 	gw := &Gateway{
-		Channels: make(map[string]*config.ChannelInfo),
-		Message:  r.Message,
-		Router:   r,
-		Bridges:  make(map[string]*bridge.Bridge),
-		Config:   r.Config,
-		Messages: cache,
-		logger:   logger,
+		Channels:  make(map[string]*config.ChannelInfo),
+		Message:   r.Message,
+		Router:    r,
+		Bridges:   make(map[string]*bridge.Bridge),
+		Config:    r.Config,
+		Messages:  cache,
+		Origins:   origins,
+		logger:    logger,
+		reactions: reactions,
 	}
 	err := gw.AddConfig(cfg)
 	if err != nil {
@@ -160,6 +167,8 @@ func (gw *Gateway) SendMessage( //nolint:gocyclo,funlen
 	// Too noisy to log like other events
 	debugSendMessage := ""
 
+	var reaction *reactionState
+
 	switch msg.Event {
 	case config.EventNoticeIRC: // Only send irc notices to IRC
 		if dest.Protocol != ircProtocol {
@@ -169,6 +178,25 @@ func (gw *Gateway) SendMessage( //nolint:gocyclo,funlen
 		break
 	case config.EventFileDelete: // exclude file delete event as the msg ID here is the native file ID that needs to be deleted
 		break
+	case config.EventReactionAdd, config.EventReactionRemove:
+		msg.ID = gw.reactionDestMsgID(rmsg, dest, channel)
+		if msg.ID == "" {
+			// The message reacted to is unknown here (or too old to be cached).
+			return "", nil
+		}
+
+		reaction = gw.reactionStateOf(rmsg, false)
+		if reaction == nil {
+			return "", nil
+		}
+
+		msg.Event = reaction.reactionEvent(channel.ID, rmsg.Event)
+		if msg.Event == "" {
+			// The bot's reaction on this channel is already right.
+			return "", nil
+		}
+
+		debugSendMessage = fmt.Sprintf("=> Sending %#v from %s (%s) to %s (%s)", msg, msg.Account, rmsg.Channel, dest.Account, channel.Name)
 	default:
 		debugSendMessage = fmt.Sprintf("=> Sending %#v from %s (%s) to %s (%s)", msg, msg.Account, rmsg.Channel, dest.Account, channel.Name)
 		msg.ID = gw.getDestMsgID(rmsg.Protocol+" "+rmsg.ID, dest, channel)
@@ -228,6 +256,10 @@ func (gw *Gateway) SendMessage( //nolint:gocyclo,funlen
 	mID, err := dest.Send(msg)
 	if err != nil {
 		return mID, err
+	}
+
+	if reaction != nil {
+		reaction.bot[channel.ID] = msg.Event == config.EventReactionAdd
 	}
 
 	// append the message ID (mID) from this bridge (dest) to our brMsgIDs slice
@@ -392,6 +424,34 @@ func (gw *Gateway) getDestMsgID(msgID string, dest *bridge.Bridge, channel *conf
 	return ""
 }
 
+// reactionDestMsgID returns the ID on the destination channel of the message a reaction
+// refers to, or an empty string when that channel has no copy of it. The reaction can be
+// on the original message or on a copy the gateway posted, so look up the original first.
+func (gw *Gateway) reactionDestMsgID(rmsg *config.Message, dest *bridge.Bridge, channel *config.ChannelInfo) string {
+	canonical := gw.FindCanonicalMsgID(rmsg.Protocol, rmsg.ID)
+	if canonical == "" {
+		return ""
+	}
+
+	if id := gw.getDestMsgID(canonical, dest, channel); id != "" {
+		return id
+	}
+
+	// The destination channel may hold the original message itself.
+	if origin, ok := gw.Origins.Get(canonical); ok && origin == channel.ID {
+		return strings.TrimPrefix(canonical, dest.Protocol+" ")
+	}
+
+	return ""
+}
+
+// reactionsEnabled reports whether the bridge supports reactions and has them turned on.
+func reactionsEnabled(br *bridge.Bridge) bool {
+	_, ok := bridgemap.ReactionSupport[br.Protocol]
+
+	return ok && br.GetBool("Reactions")
+}
+
 // ignoreTextEmpty returns true if we need to ignore a message with an empty text.
 func (gw *Gateway) ignoreTextEmpty(msg *config.Message) bool {
 	if msg.Text != "" {
@@ -414,6 +474,10 @@ func (gw *Gateway) ignoreTextEmpty(msg *config.Message) bool {
 func (gw *Gateway) ignoreMessage(msg *config.Message) bool {
 	// if we don't have the bridge, ignore it
 	if _, ok := gw.Bridges[msg.Account]; !ok {
+		return true
+	}
+
+	if msg.IsReaction() && !reactionsEnabled(gw.Bridges[msg.Account]) {
 		return true
 	}
 
@@ -603,6 +667,16 @@ func (gw *Gateway) modifyMessage(msg *config.Message) {
 	emoji.ReplacePadding = ""
 	msg.Text = emoji.Sprint(msg.Text)
 
+	// A reaction's text is the emoji alone; message replacements and nick extraction
+	// are meant for message text and could change it into something else.
+	if msg.IsReaction() {
+		// Custom emoji can't cross platforms and are left empty, so they get dropped.
+		msg.Text, _ = helper.NormalizeEmoji(msg.Text)
+		gw.setGateway(msg)
+
+		return
+	}
+
 	br := gw.Bridges[msg.Account]
 	// loop to replace messages
 	for _, outer := range br.GetStringSlice2D("ReplaceMessages") {
@@ -619,6 +693,10 @@ func (gw *Gateway) modifyMessage(msg *config.Message) {
 
 	gw.handleExtractNicks(msg)
 
+	gw.setGateway(msg)
+}
+
+func (gw *Gateway) setGateway(msg *config.Message) {
 	// messages from api have Gateway specified, don't overwrite
 	if msg.Protocol != apiProtocol {
 		msg.Gateway = gw.Name

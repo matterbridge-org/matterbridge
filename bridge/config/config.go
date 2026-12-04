@@ -32,6 +32,8 @@ const (
 	EventUserTyping        = "user_typing"
 	EventGetChannelMembers = "get_channel_members"
 	EventNoticeIRC         = "notice_irc"
+	EventReactionAdd       = "reaction_add"
+	EventReactionRemove    = "reaction_remove"
 )
 
 const ParentIDNotFound = "msg-parent-not-found"
@@ -58,6 +60,11 @@ func (m Message) ParentNotFound() bool {
 
 func (m Message) ParentValid() bool {
 	return m.ParentID != "" && !m.ParentNotFound()
+}
+
+// IsReaction reports whether the message is a reaction being added or removed.
+func (m Message) IsReaction() bool {
+	return m.Event == EventReactionAdd || m.Event == EventReactionRemove
 }
 
 // GetFileInfos extracts typed FileInfo list from the message.
@@ -186,6 +193,7 @@ type Protocol struct {
 	PrefixMessagesWithNick bool       // mattemost, slack
 	PreserveThreading      bool       // slack
 	Protocol               string     // all protocols
+	Reactions              bool       // bridges that support reactions
 	QuoteDisable           bool       // telegram,discord
 	QuoteFormat            string     // telegram,discord
 	QuoteLengthLimit       int        // telegram,discord

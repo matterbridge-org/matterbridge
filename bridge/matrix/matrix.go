@@ -23,6 +23,7 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 
+	lru "github.com/hashicorp/golang-lru/v2"
 	"github.com/matterbridge-org/matterbridge/bridge"
 	"github.com/matterbridge-org/matterbridge/bridge/config"
 	"github.com/matterbridge-org/matterbridge/bridge/helper"
@@ -46,11 +47,13 @@ type NicknameCacheEntry struct {
 }
 
 type Bmatrix struct {
-	mc          *mautrix.Client
-	UserID      id.UserID
-	NicknameMap map[string]NicknameCacheEntry
-	RoomMap     map[id.RoomID]string
-	rateMutex   sync.RWMutex
+	mc           *mautrix.Client
+	UserID       id.UserID
+	NicknameMap  map[string]NicknameCacheEntry
+	RoomMap      map[id.RoomID]string
+	rateMutex    sync.RWMutex
+	reactionsIn  *lru.Cache[id.EventID, receivedReaction]
+	reactionsOut *lru.Cache[string, id.EventID]
 	sync.RWMutex
 	*bridge.Config
 }
@@ -106,6 +109,8 @@ func New(cfg *bridge.Config) bridge.Bridger {
 	b := &Bmatrix{Config: cfg}
 	b.RoomMap = make(map[id.RoomID]string)
 	b.NicknameMap = make(map[string]NicknameCacheEntry)
+	b.reactionsIn, _ = lru.New[id.EventID, receivedReaction](5000)
+	b.reactionsOut, _ = lru.New[string, id.EventID](5000)
 	return b
 }
 
@@ -183,6 +188,10 @@ func (b *Bmatrix) Send(msg config.Message) (string, error) {
 
 	roomID := b.getRoomID(msg.Channel)
 	b.Log.Debugf("Channel %s maps to channel id %s", msg.Channel, roomID.String())
+
+	if msg.IsReaction() {
+		return "", b.sendReaction(&msg, roomID)
+	}
 
 	username := newMatrixUsername(msg.Username)
 
@@ -545,6 +554,11 @@ func (b *Bmatrix) handlematrix() {
 	syncer.OnEventType(event.EventRedaction, b.handleRedactionEvent)
 	syncer.OnEventType(event.EventMessage, b.handleMessageEvent)
 	syncer.OnEventType(event.StateMember, b.handleMemberChange)
+
+	if b.GetBool("Reactions") {
+		syncer.OnEventType(event.EventReaction, b.handleReactionEvent)
+	}
+
 	go func() {
 		for {
 			if b == nil {
@@ -716,6 +730,10 @@ func (b *Bmatrix) handleRedactionEvent(ctx context.Context, ev *event.Event) {
 
 	if !ok {
 		b.Log.Debugf("Unknown room %s", ev.RoomID)
+		return
+	}
+
+	if ev.Type == event.EventRedaction && b.handleReactionRedaction(ev) {
 		return
 	}
 

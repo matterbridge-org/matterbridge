@@ -88,7 +88,7 @@ The bot should be in all public channels in your server by default, but for priv
 ![Edit Channel](https://user-images.githubusercontent.com/987487/218298368-a236ede4-c08a-46df-901c-96a7c33b6b13.png)
 ![Permissions](https://user-images.githubusercontent.com/987487/218298370-70078ee3-bf80-4082-9f72-c6510fd8d99d.png)
 
-It needs to have View and Send permissions
+It needs to have View and Send permissions. With `Reactions=true` it also needs the Add Reactions and Read Message History permissions.
 
 ![View Permission](https://user-images.githubusercontent.com/987487/218298416-c5c31b4a-0b90-4bdb-b632-eddb15e5a158.png)
 

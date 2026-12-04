@@ -9,12 +9,14 @@ import (
 	"path/filepath"
 	"time"
 
+	lru "github.com/hashicorp/golang-lru/v2"
 	"github.com/matterbridge-org/matterbridge/bridge"
 	"github.com/matterbridge-org/matterbridge/bridge/config"
+	"github.com/matterbridge-org/matterbridge/bridge/helper"
 	"github.com/mdp/qrterminal"
 
 	"go.mau.fi/whatsmeow"
-	"go.mau.fi/whatsmeow/binary/proto"
+	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 	waLog "go.mau.fi/whatsmeow/util/log"
 
@@ -36,6 +38,8 @@ type Bwhatsapp struct {
 	users        map[string]types.ContactInfo
 	userAvatars  map[string]string
 	joinedGroups []*types.GroupInfo
+	reactions    *lru.Cache[string, string]
+	botReactions *helper.SingleReaction
 }
 
 type Replyable struct {
@@ -54,9 +58,12 @@ func New(cfg *bridge.Config) bridge.Bridger {
 	b := &Bwhatsapp{
 		Config: cfg,
 
-		users:       make(map[string]types.ContactInfo),
-		userAvatars: make(map[string]string),
+		users:        make(map[string]types.ContactInfo),
+		userAvatars:  make(map[string]string),
+		botReactions: helper.NewSingleReaction(5000),
 	}
+
+	b.reactions, _ = lru.New[string, string](5000)
 
 	return b
 }
@@ -222,13 +229,14 @@ func (b *Bwhatsapp) PostDocumentMessage(msg config.Message, filetype string) (st
 	}
 
 	// Post document message
-	var message proto.Message
-	var ctx *proto.ContextInfo
+	var message waE2E.Message
+
+	var ctx *waE2E.ContextInfo
 	if msg.ParentID != "" {
 		ctx, _ = b.getNewReplyContext(msg.ParentID)
 	}
 
-	message.DocumentMessage = &proto.DocumentMessage{
+	message.DocumentMessage = &waE2E.DocumentMessage{
 		Title:         &fi.Name,
 		FileName:      &fi.Name,
 		Mimetype:      &filetype,
@@ -262,13 +270,14 @@ func (b *Bwhatsapp) PostImageMessage(msg config.Message, filetype string) (strin
 		return "", err
 	}
 
-	var message proto.Message
-	var ctx *proto.ContextInfo
+	var message waE2E.Message
+
+	var ctx *waE2E.ContextInfo
 	if msg.ParentID != "" {
 		ctx, _ = b.getNewReplyContext(msg.ParentID)
 	}
 
-	message.ImageMessage = &proto.ImageMessage{
+	message.ImageMessage = &waE2E.ImageMessage{
 		Mimetype:      &filetype,
 		Caption:       &caption,
 		MediaKey:      resp.MediaKey,
@@ -296,13 +305,14 @@ func (b *Bwhatsapp) PostVideoMessage(msg config.Message, filetype string) (strin
 		return "", err
 	}
 
-	var message proto.Message
-	var ctx *proto.ContextInfo
+	var message waE2E.Message
+
+	var ctx *waE2E.ContextInfo
 	if msg.ParentID != "" {
 		ctx, _ = b.getNewReplyContext(msg.ParentID)
 	}
 
-	message.VideoMessage = &proto.VideoMessage{
+	message.VideoMessage = &waE2E.VideoMessage{
 		Mimetype:      &filetype,
 		Caption:       &caption,
 		MediaKey:      resp.MediaKey,
@@ -330,13 +340,14 @@ func (b *Bwhatsapp) PostAudioMessage(msg config.Message, filetype string) (strin
 		return "", err
 	}
 
-	var message proto.Message
-	var ctx *proto.ContextInfo
+	var message waE2E.Message
+
+	var ctx *waE2E.ContextInfo
 	if msg.ParentID != "" {
 		ctx, _ = b.getNewReplyContext(msg.ParentID)
 	}
 
-	message.AudioMessage = &proto.AudioMessage{
+	message.AudioMessage = &waE2E.AudioMessage{
 		Mimetype:      &filetype,
 		MediaKey:      resp.MediaKey,
 		FileEncSHA256: resp.FileEncSHA256,
@@ -351,7 +362,7 @@ func (b *Bwhatsapp) PostAudioMessage(msg config.Message, filetype string) (strin
 
 	ID, err := b.sendMessage(msg, &message)
 
-	var captionMessage proto.Message
+	var captionMessage waE2E.Message
 	caption := msg.Username + fi.Comment + "\u2B06" // the char on the end is upwards arrow emoji
 	captionMessage.Conversation = &caption
 
@@ -364,6 +375,15 @@ func (b *Bwhatsapp) PostAudioMessage(msg config.Message, filetype string) (strin
 // Send a message from the bridge to WhatsApp
 func (b *Bwhatsapp) Send(msg config.Message) (string, error) {
 	groupJID, _ := types.ParseJID(msg.Channel)
+
+	if msg.IsReaction() {
+		target, err := b.parseMessageID(msg.ID)
+		if err != nil {
+			return "", err
+		}
+
+		return "", b.sendReaction(&msg, target)
+	}
 
 	extendedMsgID, _ := b.parseMessageID(msg.ID)
 	msg.ID = extendedMsgID.MessageID
@@ -417,7 +437,7 @@ func (b *Bwhatsapp) Send(msg config.Message) (string, error) {
 		}
 	}
 
-	var message proto.Message
+	var message waE2E.Message
 	text := msg.Username + msg.Text
 
 	// If we have a parent ID send an extended message
@@ -425,8 +445,8 @@ func (b *Bwhatsapp) Send(msg config.Message) (string, error) {
 		replyContext, err := b.getNewReplyContext(msg.ParentID)
 
 		if err == nil {
-			message = proto.Message{
-				ExtendedTextMessage: &proto.ExtendedTextMessage{
+			message = waE2E.Message{
+				ExtendedTextMessage: &waE2E.ExtendedTextMessage{
 					Text:        &text,
 					ContextInfo: replyContext,
 				},
@@ -441,7 +461,7 @@ func (b *Bwhatsapp) Send(msg config.Message) (string, error) {
 	return b.sendMessage(msg, &message)
 }
 
-func (b *Bwhatsapp) sendMessage(rmsg config.Message, message *proto.Message) (string, error) {
+func (b *Bwhatsapp) sendMessage(rmsg config.Message, message *waE2E.Message) (string, error) {
 	groupJID, _ := types.ParseJID(rmsg.Channel)
 	ID := whatsmeow.GenerateMessageID()
 

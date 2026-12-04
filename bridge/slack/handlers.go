@@ -33,7 +33,7 @@ func (b *Bslack) handleSlack() {
 	for message := range messages {
 		// don't do any action on deleted/typing messages
 		if message.Event != config.EventUserTyping && message.Event != config.EventMsgDelete &&
-			message.Event != config.EventFileDelete {
+			message.Event != config.EventFileDelete && !message.IsReaction() {
 			b.Log.Debugf("<= Sending message from %s on %s to gateway", message.Username, b.Account)
 			// cleanup the message
 			message.Text = b.replaceMention(message.Text)
@@ -152,7 +152,63 @@ func (b *Bslack) handleInnerEventEAPI(ievt slackevents.EventsAPIInnerEvent, mess
 
 	case *slackevents.UserChangeEvent:
 		b.users.invalidateUser(ev.User.ID)
+
+	case *slackevents.ReactionAddedEvent:
+		b.sendReactionEvent(reactionEventEAPI(ev.User, ev.Reaction, ev.Item), config.EventReactionAdd, messages)
+
+	case *slackevents.ReactionRemovedEvent:
+		b.sendReactionEvent(reactionEventEAPI(ev.User, ev.Reaction, ev.Item), config.EventReactionRemove, messages)
 	}
+}
+
+// reactionEventEAPI turns an Events API reaction into the RTM form both modes share.
+func reactionEventEAPI(user, reaction string, item slackevents.Item) *slack.ReactionEvent {
+	var ev slack.ReactionEvent
+
+	ev.User, ev.Reaction = user, reaction
+	ev.Item.Type, ev.Item.Channel, ev.Item.Timestamp = item.Type, item.Channel, item.Timestamp
+
+	return &ev
+}
+
+func (b *Bslack) sendReactionEvent(ev *slack.ReactionEvent, event string, messages chan *config.Message) {
+	rmsg, err := b.handleReaction(ev, event)
+	if errors.Is(err, ErrEventIgnored) {
+		return
+	}
+
+	if err != nil {
+		b.Log.Errorf("%#v", err)
+		return
+	}
+
+	messages <- rmsg
+}
+
+// handleReaction turns a reaction on a message into a reaction event. The emoji stays a
+// Slack name; the gateway turns it into the character, and drops custom emoji.
+func (b *Bslack) handleReaction(ev *slack.ReactionEvent, event string) (*config.Message, error) {
+	// The bot's own reactions are the ones bridged from elsewhere.
+	if !b.GetBool("Reactions") || ev.Item.Type != sMessageItem || ev.User == b.actingUserID {
+		return nil, ErrEventIgnored
+	}
+
+	schan, err := b.channels.getChannelByID(ev.Item.Channel)
+	if err != nil {
+		return nil, err
+	}
+
+	var rmsg config.Message
+
+	rmsg.Account, rmsg.Protocol, rmsg.Event = b.Account, b.Protocol, event
+	rmsg.ID, rmsg.UserID, rmsg.Text = ev.Item.Timestamp, ev.User, ev.Reaction
+
+	rmsg.Channel = schan.Name
+	if b.useChannelID {
+		rmsg.Channel = "ID:" + schan.ID
+	}
+
+	return &rmsg, nil
 }
 
 // handleSlackClientRTM handle slack events coming from legacy RTM system
@@ -205,6 +261,10 @@ func (b *Bslack) handleSlackClientRTM(messages chan *config.Message) {
 			b.users.populateUser(ev.User)
 		case *slack.UserChangeEvent:
 			b.users.invalidateUser(ev.User.ID)
+		case *slack.ReactionAddedEvent:
+			b.sendReactionEvent((*slack.ReactionEvent)(ev), config.EventReactionAdd, messages)
+		case *slack.ReactionRemovedEvent:
+			b.sendReactionEvent((*slack.ReactionEvent)(ev), config.EventReactionRemove, messages)
 		case *slack.ConnectedEvent:
 			b.actingUserID = ev.Info.User.ID
 			b.actingUserName = ev.Info.User.Name
