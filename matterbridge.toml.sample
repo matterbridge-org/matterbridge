@@ -442,6 +442,11 @@ NicksPerRow=4
 #OPTIONAL (default false)
 SkipVersionCheck=false
 
+#Bridge emoji reactions to and from other bridges that have this enabled.
+#Only standard emoji; custom emoji are dropped. Not available with webhooks only.
+#OPTIONAL (default false)
+Reactions=false
+
 #Whether to prefix messages from other bridges to mattermost with the sender's nick.
 #Useful if username overrides for incoming webhooks isn't enabled on the
 #mattermost server. If you set PrefixMessagesWithNick to true, each message
@@ -823,6 +828,13 @@ PreserveThreading=false
 #OPTIONAL (default false)
 ShowUserTyping=false
 
+#Bridge emoji reactions to and from other bridges that have this enabled.
+#Only standard emoji; custom emoji are dropped. Needs the reactions:read and
+#reactions:write scopes, and the reaction_added and reaction_removed bot events.
+#Not available with webhooks only.
+#OPTIONAL (default false)
+Reactions=false
+
 #Message to show when a message is too big
 #Default "<clipped message>"
 MessageClipped="<clipped message>"
@@ -895,6 +907,12 @@ EditDisable=false
 # EditSuffix specifies the message to be appended to every edited message
 # Example: " (edited)"
 EditSuffix=""
+
+# Reactions bridges emoji reactions to and from other bridges that have this enabled.
+# Only standard emoji; custom emoji are dropped. Needs the "Add Reactions" and
+# "Read Message History" permissions. Also works with webhooks.
+# OPTIONAL (default false)
+Reactions=false
 
 # Edits of messages older than this number of days are ignored.
 # OPTIONAL (default 0 - disabled)
@@ -1008,10 +1026,24 @@ QuoteFormat="{MESSAGE} (re @{QUOTENICK}: {QUOTEMESSAGE})"
 #In this example we use [telegram.secure]
 #REQUIRED
 [telegram.secure]
-#Token to connect with telegram API
+#Token of the bot. matterbridge logs in as this bot over MTProto, Telegram's client protocol.
 #See https://core.telegram.org/bots#6-botfather and https://www.linkedin.com/pulse/telegram-bots-beginners-marco-frau
 #REQUIRED
-Token="Yourtokenhere"
+Token="123456789:Yourtokenhere"
+
+#API credentials, which MTProto needs even for bots: "App api_id" and "App api_hash".
+#Log in at https://my.telegram.org with any Telegram account, open "API development tools"
+#and create an application. matterbridge only logs in as the bot, never as that account.
+#Keep the hash secret, like the token.
+#REQUIRED
+ApiID=1234567
+ApiHash="0123456789abcdef0123456789abcdef"
+
+#File where the bot's login is saved, so it doesn't log in again on every start.
+#matterbridge creates it and its folder, readable by the owner only. Keep it private.
+#It belongs to one bot: when you change Token to another bot, delete it or set another path.
+#OPTIONAL (default empty: the login is kept in memory only)
+SessionFile="/var/lib/matterbridge/telegram.session"
 
 ## RELOADABLE SETTINGS
 ## Settings below can be reloaded by editing the file
@@ -1039,12 +1071,6 @@ UseFirstName=false
 #If all names are empty, username will be "unknown"
 #OPTIONAL (default false)
 UseFullName=false
-
-#WARNING! If enabled this will relay GIF/stickers/documents and other attachments as URLs
-#Those URLs will contain your bot-token. This may not be what you want.
-#For now there is no secure way to relay GIF/stickers/documents without seeing your token.
-#OPTIONAL (default false)
-UseInsecureURL=false
 
 #Disable quoted/reply messages
 #OPTIONAL (default false)
@@ -1399,6 +1425,11 @@ SpoofUsername=false
 #OPTIONAL (default false)
 UseMSC4144=false
 
+#Bridge emoji reactions to and from other bridges that have this enabled.
+#Only standard emoji; custom emoji are dropped.
+#OPTIONAL (default false)
+Reactions=false
+
 #StripNick only allows alphanumerical nicks. See https://github.com/42wim/matterbridge/issues/285
 #It will strip other characters from the nick
 #OPTIONAL (default false)
@@ -1472,7 +1503,7 @@ TLSClientKey="mumble.key"
 
 # TLS CA certificate used to validate the Mumble server.
 # OPTIONAL (defaults to Go system CA)
-TLSCACertificate=mumble-ca.crt
+TLSCACertificate="mumble-ca.crt"
 
 # Enable to not verify the certificate on your Mumble server.
 # e.g. when using selfsigned certificates
@@ -1525,6 +1556,11 @@ RemoteNickFormat="@{NICK}: "
 # extra label that can be used in the RemoteNickFormat
 # optional (default empty)
 Label="Organization"
+
+# Bridge emoji reactions to and from other bridges that have this enabled.
+# The bot can only show one reaction per message: the newest one wins.
+# optional (default false)
+Reactions=false
 
 
 

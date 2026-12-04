@@ -6,6 +6,8 @@ import (
 	"github.com/russross/blackfriday"
 )
 
+// customHTML renders Markdown to the HTML subset Telegram accepts, as the Bot API bridge
+// does for MessageFormat "HTML": blocks Telegram has no tag for become plain lines.
 type customHTML struct {
 	blackfriday.Renderer
 }
@@ -17,28 +19,28 @@ func (options *customHTML) Paragraph(out *bytes.Buffer, text func() bool) {
 		out.Truncate(marker)
 		return
 	}
+
 	out.WriteString("\n")
 }
 
-func (options *customHTML) BlockCode(out *bytes.Buffer, text []byte, lang string) {
+func (options *customHTML) BlockCode(out *bytes.Buffer, text []byte, _ string) {
 	out.WriteString("<pre>")
-
-	out.WriteString(string(text))
+	out.Write(text)
 	out.WriteString("</pre>\n")
 }
 
 func (options *customHTML) CodeSpan(out *bytes.Buffer, text []byte) {
 	out.WriteString("<code>")
-	out.WriteString(string(text))
+	out.Write(text)
 	out.WriteString("</code>")
 }
 
-func (options *customHTML) Header(out *bytes.Buffer, text func() bool, level int, id string) {
+func (options *customHTML) Header(out *bytes.Buffer, text func() bool, _ int, _ string) {
 	options.Paragraph(out, text)
 }
 
 func (options *customHTML) HRule(out *bytes.Buffer) {
-	out.WriteByte('\n') //nolint:errcheck
+	out.WriteByte('\n')
 }
 
 func (options *customHTML) BlockQuote(out *bytes.Buffer, text []byte) {
@@ -51,11 +53,11 @@ func (options *customHTML) LineBreak(out *bytes.Buffer) {
 	out.WriteByte('\n')
 }
 
-func (options *customHTML) List(out *bytes.Buffer, text func() bool, flags int) {
+func (options *customHTML) List(out *bytes.Buffer, text func() bool, _ int) {
 	options.Paragraph(out, text)
 }
 
-func (options *customHTML) ListItem(out *bytes.Buffer, text []byte, flags int) {
+func (options *customHTML) ListItem(out *bytes.Buffer, text []byte, _ int) {
 	out.WriteString("- ")
 	out.Write(text)
 	out.WriteByte('\n')

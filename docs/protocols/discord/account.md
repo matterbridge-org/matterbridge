@@ -56,9 +56,9 @@ Now it's time to invite your bot to your server. Don't worry about your bot bein
 
 Copy the client ID into this URL and go to it
 
-```https://discordapp.com/oauth2/authorize?&client_id=YOUR_CLIENT_ID_HERE&scope=bot&permissions=536870912```
+```https://discordapp.com/oauth2/authorize?&client_id=YOUR_CLIENT_ID_HERE&scope=bot&permissions=536879104```
 
-The weird number (536870912 = 0x20000000) corresponds to the "Manage Webhooks" permission. If you don't want to use `AutoWebhooks=true`, then you can use `0` instead, but you will need to configure the necessary webhooks manually.
+The weird number (536879104 = 0x20002000) corresponds to the "Manage Webhooks" (0x20000000) and "Manage Messages" (0x2000) permissions. "Manage Messages" lets the bot delete the messages it sent through webhooks when they are deleted in the other chats. If you don't want to use `AutoWebhooks=true`, then you can use `8192` (0x2000) instead, but you will need to configure the necessary webhooks manually.
 
 It will prompt you to select your server
 
@@ -88,7 +88,7 @@ The bot should be in all public channels in your server by default, but for priv
 ![Edit Channel](https://user-images.githubusercontent.com/987487/218298368-a236ede4-c08a-46df-901c-96a7c33b6b13.png)
 ![Permissions](https://user-images.githubusercontent.com/987487/218298370-70078ee3-bf80-4082-9f72-c6510fd8d99d.png)
 
-It needs to have View and Send permissions
+It needs to have View and Send permissions. With `Reactions=true` it also needs the Add Reactions and Read Message History permissions.
 
 ![View Permission](https://user-images.githubusercontent.com/987487/218298416-c5c31b4a-0b90-4bdb-b632-eddb15e5a158.png)
 

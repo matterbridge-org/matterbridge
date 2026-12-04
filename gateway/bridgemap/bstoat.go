@@ -8,4 +8,5 @@ import (
 
 func init() { //nolint:gochecknoinits
 	FullMap["stoat"] = bstoat.New
+	ReactionSupport["stoat"] = struct{}{}
 }

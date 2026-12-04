@@ -266,14 +266,6 @@ func HandleDownloadData2(logger *logrus.Entry, msg *config.Message, name, id, co
 	})
 }
 
-var emptyLineMatcher = regexp.MustCompile("\n+")
-
-// RemoveEmptyNewLines collapses consecutive newline characters into a single one and
-// trims any preceding or trailing newline characters as well.
-func RemoveEmptyNewLines(msg string) string {
-	return emptyLineMatcher.ReplaceAllString(strings.Trim(msg, "\n"), "\n")
-}
-
 // ClipMessage trims a message to the specified length if it exceeds it and adds a warning
 // to the message in case it does so.
 func ClipMessage(text string, length int, clippingMessage string) string {

@@ -152,6 +152,10 @@ func (r *Router) handleReceive() {
 			}
 			msg.Timestamp = time.Now()
 			gw.modifyMessage(&msg)
+
+			if msg.IsReaction() {
+				gw.recordReaction(&msg)
+			}
 			if !filesHandled {
 				gw.handleFiles(&msg)
 				filesHandled = true
@@ -160,7 +164,8 @@ func (r *Router) handleReceive() {
 				msgIDs = append(msgIDs, gw.handleMessage(&msg, br)...)
 			}
 
-			if msg.ID != "" {
+			// A reaction's ID is the message it refers to, not a new message.
+			if msg.ID != "" && !msg.IsReaction() {
 				_, exists := gw.Messages.Get(msg.Protocol + " " + msg.ID)
 
 				// Only add the message ID if it doesn't already exist
@@ -170,6 +175,7 @@ func (r *Router) handleReceive() {
 				// a different ID in response to edits.
 				if !exists {
 					gw.Messages.Add(msg.Protocol+" "+msg.ID, msgIDs)
+					gw.Origins.Add(msg.Protocol+" "+msg.ID, getChannelID(&msg))
 				}
 			}
 		}

@@ -246,6 +246,11 @@ func (b *Bdiscord) Connect() error {
 	b.c.AddHandler(b.memberAdd)
 	b.c.AddHandler(b.memberRemove)
 	b.c.AddHandler(b.memberUpdate)
+
+	if b.GetBool("Reactions") {
+		b.c.AddHandler(b.messageReactionAdd)
+		b.c.AddHandler(b.messageReactionRemove)
+	}
 	if b.GetInt("debuglevel") == 1 {
 		b.c.AddHandler(b.messageEvent)
 	}
@@ -281,6 +286,11 @@ func (b *Bdiscord) Send(msg config.Message) (string, error) {
 		return "", nil
 	}
 
+	// Reactions are always sent by the bot, also in webhook mode.
+	if msg.IsReaction() {
+		return "", b.sendReaction(&msg, channelID)
+	}
+
 	// Make a action /me of the message
 	if msg.Event == config.EventUserAction {
 		msg.Text = "_" + msg.Text + "_"
@@ -298,6 +308,18 @@ func (b *Bdiscord) Send(msg config.Message) (string, error) {
 	}
 
 	return b.handleEventBotUser(&msg, channelID)
+}
+
+// sendReaction adds or removes the bot's reaction on a message.
+func (b *Bdiscord) sendReaction(msg *config.Message, channelID string) error {
+	// Discord only knows emoji in their fully qualified form.
+	emojiID := helper.QualifyEmoji(msg.Text)
+
+	if msg.Event == config.EventReactionAdd {
+		return b.c.MessageReactionAdd(channelID, msg.ID, emojiID)
+	}
+
+	return b.c.MessageReactionRemove(channelID, msg.ID, emojiID, "@me")
 }
 
 // handleEventDirect handles events via the bot user

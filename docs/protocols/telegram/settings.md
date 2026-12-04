@@ -3,6 +3,46 @@
 > [!TIP]
 > This page contains the details about telegram settings. More general information about telegram support in matterbridge can be found in [README.md](README.md).
 
+## ApiHash
+
+The "App api_hash" of your Telegram API credentials. MTProto needs them even for bots.
+See [README.md](README.md#how-to-get-the-api-id-and-hash) to get them. Keep it secret.
+
+- Setting: **REQUIRED**
+- Format: *string*
+- Example:
+  ```toml
+  ApiHash="0123456789abcdef0123456789abcdef"
+  ```
+
+## ApiID
+
+The "App api_id" of your Telegram API credentials, which goes with `ApiHash`.
+
+- Setting: **REQUIRED**
+- Format: *int*
+- Example:
+  ```toml
+  ApiID=1234567
+  ```
+
+## SessionFile
+
+The file where the bot's login is saved, so it doesn't log in again on every start.
+matterbridge creates it and its folder, readable by the owner only. It gives access to the
+bot like the token: keep it private. A session file belongs to one bot: when you change
+`Token` to another bot, delete it or set another path. See
+[README.md](README.md#what-is-the-session-file).
+
+If it isn't set, the login is kept in memory only, and matterbridge logs a warning.
+
+- Setting: **OPTIONAL**
+- Format: *string*
+- Example:
+  ```toml
+  SessionFile="/var/lib/matterbridge/telegram.session"
+  ```
+
 ## MediaConvertTgs
 
 Convert Tgs (Telegram animated sticker) images to some other file format before upload. See FAQ for setup instructions.
@@ -94,13 +134,14 @@ Disables link previews for links in messages
 
 ## Token
 
-Token to connect with telegram API.
+The bot's token from BotFather. See [account.md](account.md). matterbridge logs in as
+this bot over MTProto, which also needs `ApiID` and `ApiHash`.
 
 - Setting: **REQUIRED**
 - Format: *string*
 - Example:
   ```toml
-  Token="Yourtokenhere"
+  Token="123456789:Yourtokenhere"
   ```
 
 ## UseFirstName
@@ -116,16 +157,21 @@ If all names are empty, username will be "unknown"
   UseFirstName=true
   ```
 
-## UseInsecureURL
+## UseFullName
 
-> [!WARNING]
-> If enabled this will relay GIF/stickers/documents and other attachments as URLs
-> Those URLs will contain your bot-token. This may not be what you want.
-> For now there is no secure way to relay GIF/stickers/documents without seeing your token.
+If enabled use the first and last name as username, when the user has both. Otherwise the
+"Username" is used, and if it is empty the First Name.
+If all names are empty, username will be "unknown"
 
 - Setting: **OPTIONAL**, **RELOADABLE**
 - Format: *boolean*
 - Example:
   ```toml
-  UseInsecureURL=true
+  UseFullName=true
   ```
+
+## UseInsecureURL
+
+Removed: this setting has no effect any more, and matterbridge logs a warning when it is
+set. It relayed files as Bot API links that contained the bot's token. MTProto has no file
+links, so files are always downloaded.

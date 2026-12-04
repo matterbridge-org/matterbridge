@@ -37,6 +37,7 @@ If you grant the bot the "Manage Webhooks" permission, it will automatically loa
 1. Server Settings -> Roles
 2. Select your app's role (see [here](https://support.discord.com/hc/en-us/articles/206029707-How-do-I-set-up-Permissions-) for more info about how to create roles)
 3. Grant "Manage Webhooks"
+4. Grant "Manage Messages", so the bot can delete the messages it sent through webhooks when they are deleted in the other chats (the bot deletes them as itself, which Discord only allows for other authors' messages with this permission)
 
 Then, just provide `AutoWebhooks=true` for the Discord account settings, as shown below:
 
