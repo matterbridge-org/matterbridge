@@ -71,14 +71,7 @@ func (b *Bfluxer) messageCreate(e flo.MessageCreateEvent) { //nolint:funlen
 		Avatar:  b.getUGCUrl() + "/avatars/" + strconv.FormatUint(uint64(e.Author.ID), 10) + "/" + *e.Author.Avatar + ".jpg",
 		UserID:  strconv.FormatUint(uint64(e.Author.ID), 10),
 		ID:      strconv.FormatUint(uint64(e.ID), 10),
-	}
-
-	// add the url of the attachments to content
-	atchmnt := e.Attachments
-	if len(atchmnt) > 0 {
-		for _, attach := range atchmnt {
-			e.Content = e.Content + "\n" + *attach.URL
-		}
+		Extra:   make(map[string][]any),
 	}
 
 	b.Log.Debugf("== Receiving event %#v", e)
@@ -103,7 +96,7 @@ func (b *Bfluxer) messageCreate(e flo.MessageCreateEvent) { //nolint:funlen
 	}
 
 	// no empty messages
-	if rmsg.Text == "" && len(rmsg.Extra["file"]) == 0 {
+	if rmsg.Text == "" && len(e.Attachments) == 0 {
 		return
 	}
 
@@ -126,10 +119,36 @@ func (b *Bfluxer) messageCreate(e flo.MessageCreateEvent) { //nolint:funlen
 		rmsg.ParentID = strconv.FormatUint(uint64(ref.MessageID), 10)
 	}
 
-	b.Log.Debugf("<= Sending message from %s on %s to gateway", e.Author.Username, b.Account)
-	b.Log.Debugf("<= Message is %#v", rmsg)
+	if len(e.Attachments) == 0 {
+		b.Log.Debugf("<= Sending message from %s on %s to gateway", e.Author.Username, b.Account)
+		b.Log.Debugf("<= Message is %#v", rmsg)
+		b.Remote <- rmsg
+		return
+	}
 
-	b.Remote <- rmsg
+	// Download attachments in the background.
+	go func() {
+		count := 0
+		for _, attach := range e.Attachments {
+			if attach.URL == nil {
+				continue
+			}
+			id := strconv.FormatUint(uint64(attach.ID), 10)
+			err := b.AddAttachmentFromURL(&rmsg, attach.Filename, id, "", *attach.URL)
+			if err != nil {
+				b.Log.WithError(err).Warnf("Failed to download attachment %s", attach.Filename)
+				continue
+			}
+			count++
+		}
+		if rmsg.Text == "" && count == 0 {
+			b.Log.Warnf("Skipping message because there is no text and file uploads all failed")
+			return
+		}
+		b.Log.Debugf("<= Sending message attachments from %s on %s to gateway", e.Author.Username, b.Account)
+		b.Log.Debugf("<= Message is %#v", rmsg)
+		b.Remote <- rmsg
+	}()
 }
 
 func (b *Bfluxer) messageUpdate(e flo.MessageUpdateEvent) {
