@@ -435,6 +435,12 @@ func (b *Bwhatsapp) handleDocumentMessage(msg *events.Message) {
 }
 
 func (b *Bwhatsapp) handleDelete(messageInfo *proto.ProtocolMessage) {
+	if messageInfo == nil || messageInfo.Key == nil || messageInfo.Key.Participant == nil {
+		b.Log.Debugf("<= Missing participant key on delete: %#v", messageInfo)
+
+		return
+	}
+
 	sender, _ := types.ParseJID(*messageInfo.Key.Participant)
 
 	rmsg := config.Message{
