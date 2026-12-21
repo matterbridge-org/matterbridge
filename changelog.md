@@ -109,6 +109,12 @@
   - KICK events now relay the kicked nick and the kick reason, instead of showing up downstream
     as a bare join/leave-style line with no indication of who was kicked or why
     ([#240](https://github.com/matterbridge-org/matterbridge/pull/240))
+- whatsappmulti
+  - panics no longer occur when an empty slice of files is in a message. the
+    empty slice is interpreted as having no attachments to process
+    ([#290](https://github.com/matterbridge-org/matterbridge/pull/290))
+  - panics no longer occur when deleting a message if the participant is nil.
+    ([#290](https://github.com/matterbridge-org/matterbridge/pull/290))
 
 ## Upstream
 
