@@ -94,10 +94,10 @@ func (b *Birc) handleFiles(msg *config.Message) bool {
 		// File has a public URL, either because it's provided by the remote bridge,
 		// or because the media server is enabled. Share it alongside the
 		// attachment caption, if any.
-		if fi.Comment == "" {
+		if comment := msg.FileComment(&fi); comment == "" {
 			msg.Text = fi.URL
 		} else {
-			msg.Text = fi.Comment + " : " + fi.URL
+			msg.Text = comment + " : " + fi.URL
 		}
 
 		b.Local <- config.Message{Text: msg.Text, Username: msg.Username, Channel: msg.Channel, Event: msg.Event}

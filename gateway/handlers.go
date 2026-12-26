@@ -106,6 +106,29 @@ func (gw *Gateway) handleFiles(msg *config.Message) {
 	}
 }
 
+// handleFilesComment copies the message text into the comment of the first file
+// when no file has a comment. Many bridges only send the file comments when a
+// message has files, so without this the text would be lost on those bridges.
+func handleFilesComment(msg *config.Message) {
+	if msg.Text == "" || msg.Extra == nil || len(msg.Extra["file"]) == 0 {
+		return
+	}
+
+	for _, f := range msg.Extra["file"] {
+		if fi, ok := f.(config.FileInfo); ok && fi.Comment != "" {
+			return
+		}
+	}
+
+	fi, ok := msg.Extra["file"][0].(config.FileInfo)
+	if !ok {
+		return
+	}
+
+	fi.Comment = msg.Text
+	msg.Extra["file"][0] = fi
+}
+
 // handleFilesLocal use MediaServerPath configuration, places the file on the current filesystem.
 // Returns error on failure.
 func (gw *Gateway) handleFilesLocal(fi *config.FileInfo) error {

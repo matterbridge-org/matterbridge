@@ -237,7 +237,7 @@ func (b *Bmastodon) handleSendingMessage(ctx context.Context, msg *config.Messag
 	for _, file := range *msg.GetFileInfos(b.Log) {
 		attachment, err := b.c.UploadMediaFromMedia(ctx, &mastodon.Media{
 			File:        bytes.NewReader(*file.Data),
-			Description: file.Comment,
+			Description: msg.FileComment(file),
 		})
 		if err != nil {
 			b.Log.Error(err)

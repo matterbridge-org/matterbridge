@@ -74,7 +74,7 @@ func (b *Bdiscord) webhookSendFilesOnly(msg *config.Message, channelID string) e
 			ContentType: "",
 			Reader:      bytes.NewReader(*fi.Data),
 		}
-		content := fi.Comment
+		content := msg.FileComment(&fi)
 
 		// Cannot use the resulting ID for any edits anyway, so throw it away.
 		// This has to be re-enabled when we implement message deletion.
