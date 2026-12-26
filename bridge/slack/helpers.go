@@ -272,3 +272,51 @@ func (l *smlog) Output(skip int, msg string) error {
 
 	return nil
 }
+
+// blockID is the ID of the blocks of the messages we send.
+func (b *Bslack) blockID() string {
+	return "matterbridge_" + b.uuid
+}
+
+// setActingBotID stores the bot ID of our token, if it is a bot token.
+func (b *Bslack) setActingBotID() {
+	si, err := b.sc.AuthTest()
+	if err != nil {
+		b.Log.Errorf("Slack AuthTest failed %#v", err)
+
+		return
+	}
+
+	b.actingBotID = si.BotID
+}
+
+// isOwnMessage tells whether we posted msg: Slack can rewrite the markdown
+// block we send into other blocks, losing its ID, so the bot ID is checked too.
+func (b *Bslack) isOwnMessage(msg *slack.Msg) bool {
+	if b.actingBotID != "" && msg.BotID == b.actingBotID {
+		return true
+	}
+
+	for _, block := range msg.Blocks.BlockSet {
+		if block.ID() == b.blockID() {
+			return true
+		}
+	}
+
+	return false
+}
+
+// clipMessage clips text to length characters (Slack counts characters, not
+// bytes), ending it with the clipping message.
+func clipMessage(text string, length int, clippingMessage string) string {
+	if clippingMessage == "" {
+		clippingMessage = " <clipped message>"
+	}
+
+	runes := []rune(text)
+	if len(runes) <= length {
+		return text
+	}
+
+	return string(runes[:length-len([]rune(clippingMessage))]) + clippingMessage
+}

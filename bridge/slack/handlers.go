@@ -33,7 +33,7 @@ func (b *Bslack) handleSlack() {
 	for message := range messages {
 		// don't do any action on deleted/typing messages
 		if message.Event != config.EventUserTyping && message.Event != config.EventMsgDelete &&
-			message.Event != config.EventFileDelete {
+			message.Event != config.EventFileDelete && !message.IsReaction() {
 			b.Log.Debugf("<= Sending message from %s on %s to gateway", message.Username, b.Account)
 			// cleanup the message
 			message.Text = b.replaceMention(message.Text)
@@ -73,6 +73,7 @@ func (b *Bslack) handleSlackClientEAPI(messages chan *config.Message) {
 			}
 			b.actingUserID = si.UserID
 			b.actingUserName = si.User
+			b.actingBotID = si.BotID
 			b.channels.populateChannels(true)
 			b.users.populateUsers(true)
 		case socketmode.EventTypeHello:
@@ -119,7 +120,7 @@ func (b *Bslack) handleInnerEventEAPI(ievt slackevents.EventsAPIInnerEvent, mess
 	switch ev := ievt.Data.(type) {
 	case *slackevents.MessageEvent:
 		if b.skipMessageEventEAPI(ev) {
-			b.Log.Debugf("Skipped message: %#v", ev)
+			b.Log.Debugf("Skipped message: %#v (message: %#v)", ev, ev.Message)
 			return
 		}
 		rmsg, err := b.handleMessageEventEAPI(ev)
@@ -136,6 +137,12 @@ func (b *Bslack) handleInnerEventEAPI(ievt slackevents.EventsAPIInnerEvent, mess
 			return
 		}
 		messages <- rmsg
+
+	case *slackevents.ReactionAddedEvent:
+		b.relayReaction(messages, ev.User, ev.Reaction, ev.Item.Type, ev.Item.Channel, ev.Item.Timestamp, true)
+
+	case *slackevents.ReactionRemovedEvent:
+		b.relayReaction(messages, ev.User, ev.Reaction, ev.Item.Type, ev.Item.Channel, ev.Item.Timestamp, false)
 
 	case *slackevents.MemberJoinedChannelEvent:
 		b.Log.Debugf("user %q joined to channel %q", ev.User, ev.Channel)
@@ -178,7 +185,7 @@ func (b *Bslack) handleSlackClientRTM(messages chan *config.Message) {
 
 		case *slack.MessageEvent:
 			if b.skipMessageEventRTM(ev) {
-				b.Log.Debugf("Skipped message: %#v", ev)
+				b.Log.Debugf("Skipped message: %#v (sub-message: %#v)", ev, ev.SubMessage)
 				continue
 			}
 			rmsg, err := b.handleMessageEventRTM(ev)
@@ -196,6 +203,12 @@ func (b *Bslack) handleSlackClientRTM(messages chan *config.Message) {
 			}
 			messages <- rmsg
 
+		case *slack.ReactionAddedEvent:
+			b.relayReaction(messages, ev.User, ev.Reaction, ev.Item.Type, ev.Item.Channel, ev.Item.Timestamp, true)
+
+		case *slack.ReactionRemovedEvent:
+			b.relayReaction(messages, ev.User, ev.Reaction, ev.Item.Type, ev.Item.Channel, ev.Item.Timestamp, false)
+
 		case *slack.ChannelJoinedEvent:
 			// When we join a channel we update the full list of users as
 			// well as the information for the channel that we joined as this
@@ -208,6 +221,7 @@ func (b *Bslack) handleSlackClientRTM(messages chan *config.Message) {
 		case *slack.ConnectedEvent:
 			b.actingUserID = ev.Info.User.ID
 			b.actingUserName = ev.Info.User.Name
+			b.setActingBotID()
 			b.channels.populateChannels(true)
 			b.users.populateUsers(true)
 
@@ -260,12 +274,7 @@ func (b *Bslack) skipMessageEvent(msg *slack.Msg, prevmsg *slack.Msg) bool {
 		return true
 	}
 
-	// Check for our callback ID
-	hasOurCallbackID := false
-	if len(msg.Blocks.BlockSet) == 1 {
-		block, ok := msg.Blocks.BlockSet[0].(*slack.SectionBlock)
-		hasOurCallbackID = ok && block.BlockID == "matterbridge_"+b.uuid
-	}
+	hasOurCallbackID := b.isOwnMessage(msg)
 
 	// skip message changed from attachment changes
 	// this includes link unfurling
