@@ -101,6 +101,9 @@ type FileInfo struct {
 	Avatar   bool
 	SHA      string
 	NativeID string
+	// Sticker is set when the file is a static sticker (e.g. Matrix m.sticker),
+	// which bridges may send as a sticker instead of as an image or document.
+	Sticker bool
 }
 
 var errFileCast = errors.New("failed to cast config.FileInfo")

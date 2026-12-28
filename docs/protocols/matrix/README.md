@@ -26,6 +26,15 @@ Password="yourpass"
 #DeviceID="deviceidofmxidandtokenlogin"
 ```
 
+## Stickers
+
+- Incoming `m.sticker` events are relayed to other bridges as image attachments.
+- Static stickers from Telegram (`.webp`, or `.png` with `MediaConvertWebPToPNG`) are sent as `m.sticker` events.
+  Animated (`.tgs`) and video (`.webm`) Telegram stickers can't be rendered as Matrix stickers,
+  and are sent as before (file, or converted image/video if `MediaConvertTgs` is set).
+- Stickers can't have a caption: without `UseMSC4144` the sender nick is sent as a separate message first.
+- Stickers sent in encrypted rooms are not decrypted for relaying, same as other attachments.
+
 ## FAQ
 
 ### How to encrypt matterbridge messages to Matrix?
