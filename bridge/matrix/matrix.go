@@ -544,6 +544,7 @@ func (b *Bmatrix) handlematrix() {
 	})
 	syncer.OnEventType(event.EventRedaction, b.handleRedactionEvent)
 	syncer.OnEventType(event.EventMessage, b.handleMessageEvent)
+	syncer.OnEventType(event.EventSticker, b.handleMessageEvent)
 	syncer.OnEventType(event.StateMember, b.handleMemberChange)
 	go func() {
 		for {
@@ -626,13 +627,15 @@ func (b *Bmatrix) handleReply(ev *event.Event, rmsg config.Message) bool {
 }
 
 func (b *Bmatrix) handleAttachment(ev *event.Event, rmsg config.Message) bool {
-	if !b.containsAttachment(ev.Content) {
+	// m.sticker events have no msgtype, but always carry an attachment
+	sticker := ev.Type == event.EventSticker
+	if !sticker && !b.containsAttachment(ev.Content) {
 		return false
 	}
 
 	go func() {
 		// File download is processed in the background to avoid stalling
-		err := b.handleDownloadFile(&rmsg, ev.Content)
+		err := b.handleDownloadFile(&rmsg, ev.Content, sticker)
 		if err != nil {
 			b.Log.Errorf("%#v", err)
 			return
@@ -866,7 +869,7 @@ func (b *Bmatrix) handleMessageEvent(ctx context.Context, ev *event.Event) {
 }
 
 // handleDownloadFile handles file download
-func (b *Bmatrix) handleDownloadFile(rmsg *config.Message, content event.Content) error {
+func (b *Bmatrix) handleDownloadFile(rmsg *config.Message, content event.Content, sticker bool) error {
 	var (
 		ok                        bool
 		url, name, msgtype, mtype string
@@ -893,7 +896,8 @@ func (b *Bmatrix) handleDownloadFile(rmsg *config.Message, content event.Content
 	// The attachment caption is the raw, unadultered message body
 	caption := name
 
-	if msgtype, ok = content.Raw["msgtype"].(string); !ok {
+	// m.sticker content has no msgtype
+	if msgtype, ok = content.Raw["msgtype"].(string); !ok && !sticker {
 		return fmt.Errorf("msgtype isn't a %T", msgtype)
 	}
 
@@ -953,6 +957,12 @@ func (b *Bmatrix) handleDownloadFile(rmsg *config.Message, content event.Content
 	if err != nil {
 		return err
 	}
+
+	if sticker {
+		// Let destination bridges know this image is a sticker
+		helper.MarkLastFileAsSticker(rmsg)
+	}
+
 	return nil
 }
 
@@ -1037,6 +1047,8 @@ func (b *Bmatrix) handleUploadFile(msg *config.Message, roomID id.RoomID, fi *co
 	}
 
 	switch {
+	case fi.Sticker && strings.HasPrefix(mtype, "image/"):
+		b.sendSticker(msg, roomID, fi, res.ContentURI, mtype, username)
 	case strings.Contains(mtype, "video"):
 		b.Log.Debugf("sendVideo %s", res.ContentURI)
 		err = b.retry(func() error {
@@ -1230,6 +1242,57 @@ func (b *Bmatrix) handleUploadFile(msg *config.Message, roomID id.RoomID, fi *co
 		}
 	}
 	b.Log.Debugf("result: %#v", res)
+}
+
+// sendSticker sends an already uploaded image as an m.sticker event.
+//
+// Stickers can't carry a caption, so like images, the nick is sent either as
+// a separate message (see handleUploadFile) or as a MSC4144 per-message profile.
+func (b *Bmatrix) sendSticker(msg *config.Message, roomID id.RoomID, fi *config.FileInfo, uri id.ContentURI, mtype string, username *matrixUsername) {
+	b.Log.Debugf("sendSticker %s", uri)
+
+	info := &event.FileInfo{
+		MimeType: mtype,
+		Size:     len(*fi.Data),
+	}
+
+	// Dimensions are optional for stickers, don't fail if we can't decode them
+	if cfg, _, err := image.DecodeConfig(bytes.NewReader(*fi.Data)); err == nil {
+		info.Width = cfg.Width   // #nosec G115 -- go std will not returned negative size
+		info.Height = cfg.Height // #nosec G115 -- go std will not returned negative size
+	} else {
+		b.Log.Debugf("Could not decode sticker dimensions for %s: %v", fi.Name, err)
+	}
+
+	content := event.MessageEventContent{
+		Body: fi.Name,
+		URL:  id.ContentURIString(uri.String()),
+		Info: info,
+	}
+
+	if b.GetBool("UseMSC4144") {
+		avatar := b.handleAvatar(msg.Avatar)
+		content.Body = username.plain + ": " + fi.Name
+		content.BeeperPerMessageProfile = &event.BeeperPerMessageProfile{
+			ID:          msg.UserID + "/" + username.plain,
+			Displayname: username.plain,
+			AvatarURL:   &avatar,
+			HasFallback: true,
+		}
+		content.Format = event.FormatHTML
+		content.FormattedBody = "<strong data-mx-profile-fallback>" + username.formatted + ": </strong>" + fi.Name
+
+		content.AddPerMessageProfileFallback()
+	}
+
+	err := b.retry(func() error {
+		_, err2 := b.mc.SendMessageEvent(context.TODO(), roomID, event.EventSticker, content)
+
+		return err2
+	})
+	if err != nil {
+		b.Log.Errorf("sendSticker failed: %#v", err)
+	}
 }
 
 func (b *Bmatrix) sendNormalMessage(roomID id.RoomID, body string, formattedBody string, username *matrixUsername, msg *config.Message) (string, error) {

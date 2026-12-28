@@ -443,6 +443,13 @@ func (b *Btelegram) handleDownload(rmsg *config.Message, message *tgbotapi.Messa
 	}
 
 	helper.HandleDownloadData(b.Log, rmsg, name, message.Caption, "", data, b.General)
+
+	// Only static stickers are flagged. Animated (.tgs) and video (.webm) stickers
+	// can't be displayed as stickers by other bridges, and keep being plain files.
+	if message.Sticker != nil && !message.Sticker.IsAnimated && !message.Sticker.IsVideo &&
+		(strings.HasSuffix(name, ".webp") || strings.HasSuffix(name, ".png")) {
+		helper.MarkLastFileAsSticker(rmsg)
+	}
 	return nil
 }
 
@@ -513,11 +520,27 @@ func (b *Btelegram) handleEdit(msg *config.Message, chatid int64) (string, error
 // handleUploadFile handles native upload of files
 func (b *Btelegram) handleUploadFile(msg *config.Message, chatid int64, threadid int, parentID int) (string, error) {
 	var media []any
+	var files []any
 	equal := true
 	first := true
 	var prev string
+	var stickerID string
 
 	for _, f := range msg.Extra["file"] {
+		if fi, ok := f.(config.FileInfo); ok && fi.Sticker && filepath.Ext(fi.Name) == ".webp" {
+			// stickers can't be part of a media group, and have no caption
+			id, err := b.sendSticker(msg, &fi, chatid, threadid, parentID)
+			if err != nil {
+				b.Log.Errorf("sendSticker failed: %s", err)
+			} else if stickerID == "" {
+				stickerID = id
+			}
+			continue
+		}
+		files = append(files, f)
+	}
+
+	for _, f := range files {
 		fi, ok := f.(config.FileInfo)
 		if !ok {
 			continue
@@ -554,7 +577,7 @@ func (b *Btelegram) handleUploadFile(msg *config.Message, chatid int64, threadid
 		}
 	}
 
-	for _, f := range msg.Extra["file"] {
+	for _, f := range files {
 		fi := f.(config.FileInfo)
 		file := tgbotapi.FileBytes{
 			Name:  fi.Name,
@@ -603,7 +626,32 @@ func (b *Btelegram) handleUploadFile(msg *config.Message, chatid int64, threadid
 		}
 	}
 
+	if len(media) == 0 {
+		return stickerID, nil
+	}
+
 	return b.sendMediaFiles(msg, chatid, threadid, parentID, media)
+}
+
+// sendSticker sends a static webp sticker. Telegram stickers can't have a caption,
+// so the username is sent as a separate message first.
+func (b *Btelegram) sendSticker(msg *config.Message, fi *config.FileInfo, chatid int64, threadid int, parentID int) (string, error) {
+	if msg.Username != "" {
+		if _, err := b.sendMessage(chatid, threadid, msg.Username, "", parentID); err != nil {
+			b.Log.Errorf("sendMessage failed: %s", err)
+		}
+	}
+
+	st := tgbotapi.NewSticker(chatid, tgbotapi.FileBytes{Name: fi.Name, Bytes: *fi.Data})
+	st.MessageThreadID = threadid
+	st.ReplyToMessageID = parentID
+
+	res, err := b.c.Send(st)
+	if err != nil {
+		return "", err
+	}
+
+	return strconv.Itoa(res.MessageID), nil
 }
 
 func (b *Btelegram) handleQuote(message, quoteNick, quoteMessage string) string {

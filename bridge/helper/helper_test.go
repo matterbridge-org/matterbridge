@@ -4,6 +4,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/matterbridge-org/matterbridge/bridge/config"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -234,4 +235,15 @@ func TestClipOrSplitMessage(t *testing.T) {
 			assert.True(t, byteLength <= testcase.clipSplitLength, "Splitted line '%s' of testcase '%s' should not exceed the maximum byte-length (%d vs. %d).", splitLine, testname, testcase.clipSplitLength, byteLength)
 		}
 	}
+}
+
+func TestMarkLastFileAsSticker(t *testing.T) {
+	msg := &config.Message{Extra: map[string][]any{}}
+	MarkLastFileAsSticker(msg) // no files, must not panic
+
+	msg.Extra["file"] = []any{config.FileInfo{Name: "a.png"}, config.FileInfo{Name: "b.webp"}}
+	MarkLastFileAsSticker(msg)
+
+	assert.False(t, msg.Extra["file"][0].(config.FileInfo).Sticker)
+	assert.True(t, msg.Extra["file"][1].(config.FileInfo).Sticker)
 }
