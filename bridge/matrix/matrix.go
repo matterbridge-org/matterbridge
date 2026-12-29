@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"image"
 	"io"
 	"mime"
@@ -890,11 +891,15 @@ func (b *Bmatrix) handleDownloadFile(rmsg *config.Message, content event.Content
 		return fmt.Errorf("info isn't a %T", info)
 	}
 
-	if name, ok = content.Raw["body"].(string); !ok {
-		return fmt.Errorf("name isn't a %T", name)
+	body, ok := content.Raw["body"].(string)
+	if !ok {
+		return fmt.Errorf("name isn't a %T", body)
 	}
-	// The attachment caption is the raw, unadultered message body
-	caption := name
+
+	// Since MSC2530, "body" is a caption and "filename" holds the real file name.
+	// Older clients put the file name in "body".
+	filename, _ := content.Raw["filename"].(string)
+	name, caption := attachmentNameAndCaption(body, filename)
 
 	// m.sticker content has no msgtype
 	if msgtype, ok = content.Raw["msgtype"].(string); !ok && !sticker {
@@ -944,7 +949,9 @@ func (b *Bmatrix) handleDownloadFile(rmsg *config.Message, content event.Content
 			return err
 		}
 
-		name += mext[0]
+		if len(mext) > 0 {
+			name += mext[0]
+		}
 	}
 
 	// Now that we have performed sanity checks and edited the filename,
@@ -964,6 +971,44 @@ func (b *Bmatrix) handleDownloadFile(rmsg *config.Message, content event.Content
 	}
 
 	return nil
+}
+
+var validFileExt = regexp.MustCompile(`^\.[A-Za-z0-9]{1,10}$`)
+
+// attachmentNameAndCaption works out the file name and the caption of an
+// attachment event.
+//
+// With MSC2530, "filename" holds the file name and "body" is the caption.
+func attachmentNameAndCaption(body, filename string) (string, string) {
+	if filename != "" {
+		name := path.Base(strings.ReplaceAll(filename, "\\", "/"))
+		if name == "." || name == "/" {
+			name = "file"
+		}
+
+		if body == filename {
+			return name, ""
+		}
+
+		return name, body
+	}
+
+	ext := path.Ext(body)
+	if strings.ContainsAny(body, "\r\n/") || len(body) > 100 || (ext != "" && !validFileExt.MatchString(ext)) {
+		return "file", body
+	}
+
+	// A plain file name in the body is its own label, as it always was.
+	return body, body
+}
+
+// attachmentLabel is the text shown for an attachment: its caption if it has one, else its file name.
+func attachmentLabel(fi *config.FileInfo) string {
+	if fi.Comment != "" {
+		return fi.Comment
+	}
+
+	return fi.Name
 }
 
 // handleUploadFiles handles native upload of files.
@@ -1070,8 +1115,8 @@ func (b *Bmatrix) handleUploadFile(msg *config.Message, roomID id.RoomID, fi *co
 						HasFallback: true,
 					},
 					Format:        event.FormatHTML,
-					FormattedBody: "<strong data-mx-profile-fallback>" + username.formatted + ": </strong>" + fi.Name,
-					Body:          username.plain + ": " + fi.Name,
+					FormattedBody: "<strong data-mx-profile-fallback>" + username.formatted + ": </strong>" + html.EscapeString(attachmentLabel(fi)),
+					Body:          username.plain + ": " + attachmentLabel(fi),
 				}
 			} else {
 				content = event.MessageEventContent{
@@ -1108,7 +1153,7 @@ func (b *Bmatrix) handleUploadFile(msg *config.Message, roomID id.RoomID, fi *co
 			avatar := b.handleAvatar(msg.Avatar)
 			img = event.MessageEventContent{
 				MsgType:  event.MsgImage,
-				Body:     username.plain + ": " + fi.Name,
+				Body:     username.plain + ": " + attachmentLabel(fi),
 				FileName: fi.Name,
 				URL:      id.ContentURIString(res.ContentURI.String()),
 				Info: &event.FileInfo{
@@ -1124,7 +1169,7 @@ func (b *Bmatrix) handleUploadFile(msg *config.Message, roomID id.RoomID, fi *co
 					HasFallback: true,
 				},
 				Format:        event.FormatHTML,
-				FormattedBody: "<strong data-mx-profile-fallback>" + username.formatted + ": </strong>" + fi.Name,
+				FormattedBody: "<strong data-mx-profile-fallback>" + username.formatted + ": </strong>" + html.EscapeString(attachmentLabel(fi)),
 			}
 
 			img.AddPerMessageProfileFallback()
@@ -1177,8 +1222,8 @@ func (b *Bmatrix) handleUploadFile(msg *config.Message, roomID id.RoomID, fi *co
 						HasFallback: true,
 					},
 					Format:        event.FormatHTML,
-					FormattedBody: "<strong data-mx-profile-fallback>" + username.formatted + ": </strong>" + fi.Name,
-					Body:          username.plain + ": " + fi.Name,
+					FormattedBody: "<strong data-mx-profile-fallback>" + username.formatted + ": </strong>" + html.EscapeString(attachmentLabel(fi)),
+					Body:          username.plain + ": " + attachmentLabel(fi),
 				}
 			} else {
 				content = event.MessageEventContent{
@@ -1218,8 +1263,8 @@ func (b *Bmatrix) handleUploadFile(msg *config.Message, roomID id.RoomID, fi *co
 						HasFallback: true,
 					},
 					Format:        event.FormatHTML,
-					FormattedBody: "<strong data-mx-profile-fallback>" + username.formatted + ": </strong>" + fi.Name,
-					Body:          username.plain + ": " + fi.Name,
+					FormattedBody: "<strong data-mx-profile-fallback>" + username.formatted + ": </strong>" + html.EscapeString(attachmentLabel(fi)),
+					Body:          username.plain + ": " + attachmentLabel(fi),
 				}
 			} else {
 				content = event.MessageEventContent{

@@ -74,6 +74,9 @@
 
 ## Bugfixes
 
+- matrix
+  - Captions on images, videos, audio and files sent from Telegram (or any bridge) are now shown in Matrix when `UseMSC4144` is enabled; previously only the file name was shown.
+  - Attachments sent from Matrix now use the `filename` field (MSC2530) as the file name and `body` as the caption, so a caption can no longer end up as the file name or extension on Telegram. Captions with no `filename` field fall back to a generic file name.
 - general
   - when downloading a file attachment from a remote HTTP server, matterbridge will now error if
     the return code is not 200 to avoid saving trash data ([#20](https://github.com/matterbridge-org/matterbridge/pull/20))
