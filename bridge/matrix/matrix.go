@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"image"
@@ -893,7 +894,7 @@ func (b *Bmatrix) handleDownloadFile(rmsg *config.Message, content event.Content
 
 	body, ok := content.Raw["body"].(string)
 	if !ok {
-		return fmt.Errorf("name isn't a %T", body)
+		return fmt.Errorf("%w: %T", errBodyNotString, content.Raw["body"])
 	}
 
 	// Since MSC2530, "body" is a caption and "filename" holds the real file name.
@@ -973,6 +974,11 @@ func (b *Bmatrix) handleDownloadFile(rmsg *config.Message, content event.Content
 	return nil
 }
 
+// genericAttachmentName is used when an event gives no usable file name.
+const genericAttachmentName = "file"
+
+var errBodyNotString = errors.New("attachment body isn't a string")
+
 var validFileExt = regexp.MustCompile(`^\.[A-Za-z0-9]{1,10}$`)
 
 // attachmentNameAndCaption works out the file name and the caption of an
@@ -983,7 +989,7 @@ func attachmentNameAndCaption(body, filename string) (string, string) {
 	if filename != "" {
 		name := path.Base(strings.ReplaceAll(filename, "\\", "/"))
 		if name == "." || name == "/" {
-			name = "file"
+			name = genericAttachmentName
 		}
 
 		if body == filename {
@@ -995,7 +1001,7 @@ func attachmentNameAndCaption(body, filename string) (string, string) {
 
 	ext := path.Ext(body)
 	if strings.ContainsAny(body, "\r\n/") || len(body) > 100 || (ext != "" && !validFileExt.MatchString(ext)) {
-		return "file", body
+		return genericAttachmentName, body
 	}
 
 	// A plain file name in the body is its own label, as it always was.

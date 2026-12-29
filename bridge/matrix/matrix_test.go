@@ -150,17 +150,23 @@ func TestStickerEventIsDownloadedAsStickerFile(t *testing.T) {
 	require.Error(t, b.handleDownloadFile(&rmsg, ev.Content, false))
 }
 
+const (
+	testPhotoJpg = "photo.jpg"
+	testImgJpg   = "IMG_1.jpg"
+	testPhoto    = "photo"
+)
+
 func TestAttachmentNameAndCaption(t *testing.T) {
 	tests := []struct {
 		name, body, filename, wantName, wantCaption string
 	}{
-		{"old style filename in body", "photo.jpg", "", "photo.jpg", "photo.jpg"},
-		{"MSC2530 caption", "Look at this. Isn't it nice", "IMG_1.jpg", "IMG_1.jpg", "Look at this. Isn't it nice"},
-		{"MSC2530 filename same as body", "IMG_1.jpg", "IMG_1.jpg", "IMG_1.jpg", ""},
-		{"caption with sentence end and no filename", "Hello there. How are you", "", "file", "Hello there. How are you"},
-		{"multi-line caption without filename", "line1\nline2", "", "file", "line1\nline2"},
+		{"old style filename in body", testPhotoJpg, "", testPhotoJpg, testPhotoJpg},
+		{"MSC2530 caption", "Look at this. Isn't it nice", testImgJpg, testImgJpg, "Look at this. Isn't it nice"},
+		{"MSC2530 filename same as body", testImgJpg, testImgJpg, testImgJpg, ""},
+		{"caption with sentence end and no filename", "Hello there. How are you", "", genericAttachmentName, "Hello there. How are you"},
+		{"multi-line caption without filename", "line1\nline2", "", genericAttachmentName, "line1\nline2"},
 		{"path in filename", "cap", "../../etc/x.png", "x.png", "cap"},
-		{"plain name without extension", "photo", "", "photo", "photo"},
+		{"plain name without extension", testPhoto, "", testPhoto, testPhoto},
 	}
 
 	for _, tc := range tests {
