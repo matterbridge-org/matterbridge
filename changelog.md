@@ -39,7 +39,10 @@
   - Supports MSC4144/puppeting ([#232](https://github.com/matterbridge-org/matterbridge/pulls/232)). See also [MSC4144](https://github.com/matrix-org/matrix-spec-proposals/pulls/4144). Note that this is useless unless you have a client that can display these. Clients that don't will fall back to displaying e.g. `Nick: msg`.
   - the Viper configuration functions have been updated to defer a panic-handling function instead of deferring their RWMutex RUnlock calls.  This became necessary due to the new "SetVal" function, which may be used to override a configuration setting; this is now the first time a write lock has been used within the config package.  Otherwise, obtaining a write lock could have caused matterbridge to behave as a single-threaded application, due to the numerous RLock calls made from multiple bridges during runtime.
   - a new bridge function "SanitizeNick" has been made available to any bridge that chooses to implement it.  This is useful for puppeting support when certain characters are disallowed in the puppeted nicks.  Only the irc bridge has an implementation of this so far. ([#239](https://github.com/matterbridge-org/matterbridge/pull/239))
+  - Matrix `m.sticker` events are now bridged to other bridges as image attachments, and static Telegram stickers (`.webp`) are sent to Matrix as `m.sticker` events. Animated (`.tgs`) and video (`.webm`) Telegram stickers are still sent as files.
   - new bridge functions "SetBool", "SetString", "SetInt", etc. have been added, which provide override values for the Viper config settings for that bridge.  These settings do not persist upon restart.
+- telegram
+  - Matrix stickers (and other static `.webp` stickers) are now sent to Telegram as stickers. Since stickers have no caption, the sender nick is sent as a separate message just before.
 - irc
   - matterbridge when using the `Colornicks` setting now colors any space-delimited parts of the `RemoteNickFormat` setting individually, allowing nicks, protocols, bridge names, channels, etc. to each have a consistent color ([#218](https://github.com/matterbridge-org/matterbridge/pull/218))
   - irc bridges now handle server connections, channel joins, and messages asynchronously.  performance has been enhanced by moving all calls to the `girc` library to outside of the main goroutine which calls `Send()`, thus avoiding unnecessary locks. Thanks go to github user cjdelisle for the async inspiration ([#230](https://github.com/matterbridge-org/matterbridge/pull/230))
@@ -71,6 +74,9 @@
 
 ## Bugfixes
 
+- matrix
+  - Captions on images, videos, audio and files sent from Telegram (or any bridge) are now shown in Matrix when `UseMSC4144` is enabled; previously only the file name was shown.
+  - Attachments sent from Matrix now use the `filename` field (MSC2530) as the file name and `body` as the caption, so a caption can no longer end up as the file name or extension on Telegram. Captions with no `filename` field fall back to a generic file name.
 - general
   - when downloading a file attachment from a remote HTTP server, matterbridge will now error if
     the return code is not 200 to avoid saving trash data ([#20](https://github.com/matterbridge-org/matterbridge/pull/20))

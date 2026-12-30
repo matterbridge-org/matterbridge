@@ -266,6 +266,19 @@ func HandleDownloadData2(logger *logrus.Entry, msg *config.Message, name, id, co
 	})
 }
 
+// MarkLastFileAsSticker flags the most recently added file of a gateway message as a sticker.
+func MarkLastFileAsSticker(msg *config.Message) {
+	files := msg.Extra["file"]
+	if len(files) == 0 {
+		return
+	}
+
+	if fi, ok := files[len(files)-1].(config.FileInfo); ok {
+		fi.Sticker = true
+		files[len(files)-1] = fi
+	}
+}
+
 var emptyLineMatcher = regexp.MustCompile("\n+")
 
 // RemoveEmptyNewLines collapses consecutive newline characters into a single one and
