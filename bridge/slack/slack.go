@@ -35,8 +35,12 @@ type Bslack struct {
 
 	actingUserID   string
 	actingUserName string
+	// actingBotID is the bot ID of our token: messages we post carry it, so
+	// it identifies them when they come back from Slack.
+	actingBotID string
 
 	cache        *lru.Cache[string, any]
+	reactions    *helper.ReactionTracker
 	uuid         string
 	useChannelID bool
 
@@ -77,7 +81,10 @@ const (
 	editSuffixConfig      = "EditSuffix"
 	iconURLConfig         = "iconurl"
 	noSendJoinConfig      = "nosendjoinpart"
-	messageLength         = 3000
+	// messageLength is the maximum length in characters of a message sent to
+	// Slack: the cumulative limit of markdown blocks in a message.
+	messageLength       = 12000
+	reactionTrackerSize = 5000
 )
 
 func New(cfg *bridge.Config) bridge.Bridger {
@@ -108,9 +115,10 @@ func newBridge(cfg *bridge.Config) *Bslack {
 		cfg.Log.Fatalf("Could not create LRU cache for Slack bridge: %v", err)
 	}
 	b := &Bslack{
-		Config: cfg,
-		uuid:   xid.New().String(),
-		cache:  newCache,
+		Config:    cfg,
+		uuid:      xid.New().String(),
+		cache:     newCache,
+		reactions: helper.NewReactionTracker(reactionTrackerSize),
 	}
 	return b
 }
@@ -238,8 +246,7 @@ func (b *Bslack) Send(msg config.Message) (string, error) {
 		b.Log.Debugf("=> Receiving %#v", msg)
 	}
 
-	msg.Text = helper.ClipMessage(msg.Text, messageLength, b.GetString("MessageClipped"))
-	msg.Text = b.replaceCodeFence(msg.Text)
+	msg.Text = clipMessage(msg.Text, messageLength, b.GetString("MessageClipped"))
 
 	// Make a action /me of the message
 	if msg.Event == config.EventUserAction {
@@ -335,6 +342,11 @@ func (b *Bslack) sendAPI(msg config.Message) (string, error) {
 		return "", nil
 	}
 
+	// Handle reactions.
+	if msg.IsReaction() {
+		return "", b.sendReaction(&msg, channelInfo.ID)
+	}
+
 	var handled bool
 
 	// Handle topic/purpose updates.
@@ -375,7 +387,11 @@ func (b *Bslack) sendAPI(msg config.Message) (string, error) {
 			}
 		}
 		// Upload files if necessary (from Slack, Telegram or Mattermost).
-		return b.uploadFile(&msg, channelInfo.ID)
+		// Messages that only carry other extras (e.g. Mattermost message
+		// attachments) are posted normally below, otherwise they'd be dropped.
+		if len(msg.Extra["file"]) > 0 {
+			return b.uploadFile(&msg, channelInfo.ID)
+		}
 	}
 
 	// Post message.
@@ -518,39 +534,106 @@ func (b *Bslack) uploadFile(msg *config.Message, channelID string) (string, erro
 		if fi.Comment != "" {
 			initialComment += fmt.Sprintf(" with comment: %s", fi.Comment)
 		}
-		res, err := b.sc.UploadFileV2(slack.UploadFileV2Parameters{
-			Reader:          bytes.NewReader(*fi.Data),
-			Filename:        fi.Name,
-			FileSize:        len(*fi.Data),
-			Channel:         channelID,
-			InitialComment:  initialComment,
-			ThreadTimestamp: msg.ParentID,
-		})
+		fileID, err := b.uploadFileV2(fi, channelID, initialComment, msg.ParentID)
 		if err != nil {
 			b.Log.Errorf("UploadFileV2 error %#v", err)
 			return "", err
 		}
-		if res.ID != "" {
-			// UploadFileV2 doesn't return the full slack.File info like the previous UploadFile, so query it separately
-			sfi, _, _, err := b.sc.GetFileInfo(res.ID, 0, 1)
-			if err != nil {
-				b.Log.Errorf("GetFileInfo uploaded error %#v", err)
-				return "", err
-			}
 
-			b.Log.Debugf("Adding file ID %s to cache with timestamp %s", res.ID, ts.String())
-			b.cache.Add("file"+res.ID, ts)
-
-			// search for message id by uploaded file in private/public channels, get thread timestamp from uploaded file
-			if v, ok := sfi.Shares.Private[channelID]; ok && len(v) > 0 {
-				messageID = v[0].Ts
-			}
-			if v, ok := sfi.Shares.Public[channelID]; ok && len(v) > 0 {
-				messageID = v[0].Ts
-			}
+		if id := b.uploadedFileMessageID(fileID, channelID); id != "" {
+			messageID = id
 		}
 	}
 	return messageID, nil
+}
+
+// uploadFileV2 uploads the file fi to channelID like UploadFileV2 and returns
+// its ID, but takes the three steps itself so that the file ID is cached
+// before Slack shares the file.
+//
+// files.completeUploadExternal shares the file, and the resulting message
+// event usually arrives before the call returns. With UploadFileV2 the file ID
+// was only cached after it returned, so that event was recognized as ours by
+// the file name alone, for 10 seconds from the start of the upload: a slow
+// upload (a large image over a slow link) or a file name changed by Slack
+// relayed our own upload back to the other bridges (e.g. a Mattermost image
+// reposted in its thread as "File from ...").
+func (b *Bslack) uploadFileV2(fi config.FileInfo, channelID, initialComment, threadTS string) (string, error) {
+	ctx := context.Background()
+
+	u, err := b.sc.GetUploadURLExternalContext(ctx, slack.GetUploadURLExternalParameters{
+		FileName: fi.Name,
+		FileSize: len(*fi.Data),
+	})
+	if err != nil {
+		return "", err
+	}
+
+	err = b.sc.UploadToURL(ctx, slack.UploadToURLParameters{
+		UploadURL: u.UploadURL,
+		Reader:    bytes.NewReader(*fi.Data),
+		Filename:  fi.Name,
+	})
+	if err != nil {
+		return "", err
+	}
+
+	// cache the ID right before the share, so that fileCached recognizes the
+	// events of this share (the message, and its changes) for a minute from
+	// now, however long the upload took
+	b.Log.Debugf("Adding file ID %s to cache", u.FileID)
+	b.cache.Add("file"+u.FileID, time.Now())
+
+	c, err := b.sc.CompleteUploadExternalContext(ctx, slack.CompleteUploadExternalParameters{
+		Files:           []slack.FileSummary{{ID: u.FileID}},
+		Channel:         channelID,
+		InitialComment:  initialComment,
+		ThreadTimestamp: threadTS,
+	})
+	if err != nil {
+		return "", err
+	}
+	if len(c.Files) != 1 {
+		return "", fmt.Errorf("file.upload.v2: received %d files instead of 1", len(c.Files))
+	}
+
+	return u.FileID, nil
+}
+
+// uploadedFileMessageID returns the ID (timestamp) of the message sharing the
+// uploaded file fileID in channelID.
+//
+// UploadFileV2 doesn't return the full slack.File info like the previous
+// UploadFile, and files.completeUploadExternal shares the file asynchronously:
+// right after the upload the share is often not visible yet. Without this ID
+// the gateway can't map later thread replies or edits to this message, so
+// retry for a few seconds.
+func (b *Bslack) uploadedFileMessageID(fileID, channelID string) string {
+	const attempts = 5
+	for attempt := range attempts {
+		if attempt > 0 {
+			time.Sleep(time.Duration(attempt) * 500 * time.Millisecond)
+		}
+
+		sfi, _, _, err := b.sc.GetFileInfo(fileID, 0, 1)
+		if err != nil {
+			b.Log.Errorf("GetFileInfo uploaded error %#v", err)
+			continue
+		}
+
+		// search for message id by uploaded file in private/public channels
+		if v, ok := sfi.Shares.Private[channelID]; ok && len(v) > 0 {
+			return v[0].Ts
+		}
+
+		if v, ok := sfi.Shares.Public[channelID]; ok && len(v) > 0 {
+			return v[0].Ts
+		}
+	}
+
+	b.Log.Warnf("Could not find the message ID of uploaded file %s, replies and edits to it will not be mapped", fileID)
+
+	return ""
 }
 
 func (b *Bslack) prepareMessageOptions(msg *config.Message) []slack.MsgOption {
@@ -579,14 +662,12 @@ func (b *Bslack) prepareMessageOptions(msg *config.Message) []slack.MsgOption {
 	var opts []slack.MsgOption
 	opts = append(opts,
 		// provide regular text field (fallback used in Slack notifications, etc.)
-		slack.MsgOptionText(msg.Text, false),
+		slack.MsgOptionText(b.replaceCodeFence(msg.Text), false),
 
-		// add a callback ID so we can see we created it
-		slack.MsgOptionBlocks(slack.NewSectionBlock(
-			slack.NewTextBlockObject(slack.MarkdownType, msg.Text, false, false),
-			nil, nil,
-			slack.SectionBlockOptionBlockID("matterbridge_"+b.uuid),
-		)),
+		// The text is standard markdown (as used by Mattermost, Discord, ...):
+		// a markdown block lets Slack render it. The block ID lets us recognise
+		// our own messages.
+		slack.MsgOptionBlocks(slack.NewMarkdownBlock(b.blockID(), msg.Text)),
 
 		slack.MsgOptionEnableLinkUnfurl(),
 	)
