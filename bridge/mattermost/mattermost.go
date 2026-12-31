@@ -136,6 +136,30 @@ func (b *Bmattermost) Send(msg config.Message) (string, error) {
 		return b.cacheAvatar(&msg)
 	}
 
+	// Handle prefix hint for unthreaded messages.
+	if msg.ParentNotFound() {
+		msg.ParentID = ""
+		msg.Text = fmt.Sprintf("[thread]: %s", msg.Text)
+	}
+
+	// webhook only, we cannot look up the parent
+	if b.mc == nil {
+		msg.ParentID = ""
+	}
+
+	// we only can reply to the root of the thread, not to a specific ID (like discord for example does)
+	if msg.ParentID != "" {
+		post, _, err := b.mc.Client.GetPost(context.TODO(), msg.ParentID, "")
+		if err != nil {
+			b.Log.Errorf("getting post %s failed: %s", msg.ParentID, err)
+			msg.ParentID = "" // Clearing the ParentId so mattermost webhook do not reply with 400 error
+		}
+
+		if post != nil && post.RootId != "" {
+			msg.ParentID = post.RootId
+		}
+	}
+
 	// Use webhook to send the message
 	if b.GetString("WebhookURL") != "" {
 		return b.sendWebhook(msg)
@@ -148,23 +172,6 @@ func (b *Bmattermost) Send(msg config.Message) (string, error) {
 		}
 
 		return msg.ID, b.mc.DeleteMessage(msg.ID)
-	}
-
-	// Handle prefix hint for unthreaded messages.
-	if msg.ParentNotFound() {
-		msg.ParentID = ""
-		msg.Text = fmt.Sprintf("[thread]: %s", msg.Text)
-	}
-
-	// we only can reply to the root of the thread, not to a specific ID (like discord for example does)
-	if msg.ParentID != "" {
-		post, _, err := b.mc.Client.GetPost(context.TODO(), msg.ParentID, "")
-		if err != nil {
-			b.Log.Errorf("getting post %s failed: %s", msg.ParentID, err)
-		}
-		if post != nil && post.RootId != "" {
-			msg.ParentID = post.RootId
-		}
 	}
 
 	// Upload a file if it exists

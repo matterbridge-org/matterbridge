@@ -69,7 +69,8 @@
 - stoat
   - Add new Stoat bridge ([#261](https://github.com/matterbridge-org/matterbridge/pull/261))
   - Now includes support for self-hosted Stoat instances ([#265](https://github.com/matterbridge-org/matterbridge/pull/265))
-
+- mattermost
+  - Threads are now preserved when sending messages with using webhook (this also require API credentials) ([#293](https://github.com/matterbridge-org/matterbridge/pull/293))
 ## Bugfixes
 
 - general
