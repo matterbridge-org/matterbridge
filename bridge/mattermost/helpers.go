@@ -1,14 +1,17 @@
 package bmattermost
 
 import (
+	"context"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/matterbridge-org/matterbridge/bridge/config"
 	"github.com/matterbridge-org/matterbridge/bridge/helper"
 	"github.com/matterbridge-org/matterbridge/matterhook"
 	"github.com/matterbridge/matterclient"
 	"github.com/mattermost/mattermost/server/public/model"
+	"github.com/rs/xid"
 )
 
 const systemUsername = "system"
@@ -123,6 +126,9 @@ func (b *Bmattermost) sendWebhook(msg config.Message) (string, error) {
 		msg.Text = msg.Username + msg.Text
 	}
 
+	ref := xid.New().String()
+	messageSearchTime := msg.Timestamp.Add(-time.Minute).UnixMilli()
+
 	if msg.Extra != nil {
 		// this sends a message only if we received a config.EVENT_FILE_FAILURE_SIZE
 		for _, rmsg := range helper.HandleExtra(&msg, b.General) {
@@ -132,9 +138,13 @@ func (b *Bmattermost) sendWebhook(msg config.Message) (string, error) {
 				Channel:  rmsg.Channel,
 				UserName: rmsg.Username,
 				Text:     rmsg.Text,
+				RootID:   rmsg.ParentID,
 				Props:    make(map[string]any),
 			}
+
 			matterMessage.Props["matterbridge_"+b.uuid] = true
+			matterMessage.Props["matterbridge_ref"] = ref
+
 			if err := b.mh.Send(matterMessage); err != nil {
 				b.Log.Errorf("sendWebhook failed: %s ", err)
 			}
@@ -157,18 +167,49 @@ func (b *Bmattermost) sendWebhook(msg config.Message) (string, error) {
 		Channel:  msg.Channel,
 		UserName: msg.Username,
 		Text:     msg.Text,
+		RootID:   msg.ParentID,
 		Props:    make(map[string]any),
 	}
 	if msg.Avatar != "" {
 		matterMessage.IconURL = msg.Avatar
 	}
+
 	matterMessage.Props["matterbridge_"+b.uuid] = true
+	matterMessage.Props["matterbridge_ref"] = ref
+
 	err := b.mh.Send(matterMessage)
 	if err != nil {
 		b.Log.Info(err)
 		return "", err
 	}
-	return "", nil
+
+	if b.mc == nil {
+		return "", nil
+	}
+
+	return b.findPostID(b.getChannelID(msg.Channel), ref, messageSearchTime), nil
+}
+
+// FindPostID return the mattermost post id by getting ref from webhook aditionnal props
+func (b *Bmattermost) findPostID(channelID, ref string, since int64) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	posts, _, err := b.mc.Client.GetPostsSince(ctx, channelID, since, false)
+	if err != nil {
+		b.Log.Warnf("looking up webhook post failed: %s", err)
+		return ""
+	}
+
+	for _, post := range posts.Posts {
+		if post.GetProp("matterbridge_ref") == ref {
+			return post.Id
+		}
+	}
+
+	b.Log.Warnf("webhook post not found in channel %s, edits and deletes won't be bridged", channelID)
+
+	return ""
 }
 
 // skipMessages returns true if this message should not be handled

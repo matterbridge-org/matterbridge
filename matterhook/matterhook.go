@@ -25,6 +25,7 @@ type OMessage struct {
 	Text        string             `json:"text"`
 	Attachments []slack.Attachment `json:"attachments,omitempty"`
 	Type        string             `json:"type,omitempty"`
+	RootID      string             `json:"root_id,omitempty"`
 	Props       map[string]any     `json:"props"`
 }
 
